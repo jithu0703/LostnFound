@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearStudentSession, studentLoginUrl } from './studentSession';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api',
@@ -20,15 +21,13 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      // Automatic Logout on 401 Unauthorized
-      console.warn("Session expired or unauthorized. Logging out...");
-      localStorage.removeItem('token');
-      localStorage.removeItem('currentUser');
-      
-      // We can also trigger a redirect to home with a login flag
-      if (window.location.pathname !== '/') {
-        window.location.href = '/?login=true';
+    const token = localStorage.getItem('token');
+    const requestToken = error.config?.headers?.Authorization;
+    if (error.response?.status === 401 && token && requestToken === 'Bearer ' + token) {
+      clearStudentSession();
+      if (!error.config.skipStudentRedirect && window.location.pathname !== '/') {
+        const { pathname, search, hash } = window.location;
+        window.location.replace(studentLoginUrl(pathname + search + hash));
       }
     }
     return Promise.reject(error);

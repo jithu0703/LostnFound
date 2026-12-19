@@ -5,8 +5,10 @@ import {
   adminDeletePost,
 } from "../controllers/adminController.js";
 import { protectAdmin } from "../middleware/adminMiddleware.js";
+import { validatePostId } from "../services/postInputs.js";
 
 const router = express.Router();
+router.param('id', validatePostId);
 
 // Public
 router.post("/login", adminLogin);

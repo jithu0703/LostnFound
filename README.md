@@ -41,7 +41,7 @@ npm install
 npm run dev
 ```
 
-The frontend runs on `http://localhost:5173` and proxies API requests to the backend at `http://localhost:5000`.
+The frontend runs on `http://localhost:5173` and calls `http://localhost:5000/api` directly. If you change the backend `PORT`, set `VITE_API_BASE_URL` in `frontend/.env.local` to the matching URL, including `/api`. Keep the backend's `CLIENT_URL` set to the frontend origin.
 
 ---
 
@@ -73,6 +73,7 @@ Use Node.js 24 for the service. The root `package.json` declares `24.x`. Check t
 1. Set the Root Directory to `backend`
 2. Set the Build Command to `npm install`
 3. Set the Start Command to `npm start` (make sure your `package.json` has `"start": "node server.js"`)
+   Set the service health check path to /health/ready.
 4. Add the following Environment Variables:
    - `MONGO_URI`
    - `JWT_SECRET`

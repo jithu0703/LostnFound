@@ -24,7 +24,9 @@ npm install
 
 **2. Configure the API base URL**
 
-The dev server proxies `/api` requests to `http://localhost:5000` via `vite.config.js`. If your backend runs on a different port, update the proxy target there.
+The browser sends requests directly to `VITE_API_BASE_URL`. The default is `http://localhost:5000/api`. Copy `.env.example` to `.env.local` and change that URL when you change the backend port or host. Set the backend `CLIENT_URL` to the frontend origin (normally `http://localhost:5173`).
+
+For production builds, set `VITE_API_BASE_URL` to the deployed backend URL including `/api` before running the build. An unset value embeds the localhost default in the bundle. The frontend also uses the configured URL to locate its Socket.IO server.
 
 **3. Start the dev server**
 

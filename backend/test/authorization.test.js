@@ -12,6 +12,9 @@ import { attachChatSocket } from '../src/chatSocket.js';
 import Admin from '../src/models/Admin.js';
 import Message from '../src/models/Message.js';
 import EmailChallenge from '../src/models/EmailChallenge.js';
+import ImageCleanup from '../src/models/ImageCleanup.js';
+import cloudinary from '../src/config/cloudinary.js';
+import { cleanPostImages } from '../src/services/postImages.js';
 import Post from '../src/models/Post.js';
 import User from '../src/models/User.js';
 
@@ -67,11 +70,12 @@ test('admin UI endpoints authenticate an admin and support search and post delet
   t.mock.method(Admin, 'findOne', async ({ email }) => email === admin.email ? admin : null);
   t.mock.method(Admin, 'findById', (id) => ({ select: async () => id === String(admin._id) ? admin : null }));
   const deletePost = t.mock.fn(async () => {});
-  const listing = { _id: postId, itemName: 'Notes (lab)', deleteOne: deletePost };
+  const listing = { _id: postId, itemName: 'Notes (lab)', imagePublicId: 'lost_found_posts/admin-delete', deleteOne: deletePost };
+  const cleanup = t.mock.method(ImageCleanup, 'updateOne', async () => {});
   const query = t.mock.method(Post, 'find', () => ({
     populate: () => ({ sort: async () => [listing] }),
   }));
-  t.mock.method(Post, 'findById', async (id) => id === String(postId) ? listing : null);
+  t.mock.method(Post, 'findById', (id) => ({ select: async () => id === String(postId) ? listing : null }));
 
   const response = await fetch(url + '/api/admin/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: admin.email, password }),
@@ -104,6 +108,8 @@ test('admin UI endpoints authenticate an admin and support search and post delet
   const removed = await fetch(listingUrl, { method: 'DELETE', headers });
   assert.equal(removed.status, 200);
   assert.equal(deletePost.mock.callCount(), 1);
+  assert.equal(cleanup.mock.callCount(), 2);
+  assert.equal(cleanup.mock.calls[0].arguments[0]._id, listing.imagePublicId);
 });
 
 test('account deletion requires the account owner and closes their socket', { timeout: 5000 }, async (t) => {
@@ -270,6 +276,131 @@ test('campus signup and first login require an emailed code before creating a se
   assert.equal(login.status, 200);
   assert.ok(legacyUser.emailVerifiedAt);
   assert.equal((await authenticate('login', credentials)).status, 200);
+});
+
+test('post uploads validate fields and images before using Cloudinary and track the uploaded ID', async (t) => {
+  const headers = { Authorization: 'Bearer ' + tokenFor(studentId) };
+  t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
+  const pending = t.mock.method(ImageCleanup, 'updateOne', async () => {});
+  const save = t.mock.method(Post.prototype, 'save', async function () { return this; });
+  const upload = t.mock.method(cloudinary.uploader, 'upload', async (_data, options) => ({
+    secure_url: 'https://example.test/' + options.public_id,
+  }));
+  const request = (fields = {}, file, filename = 'image.png') => {
+    const body = new FormData();
+    const values = {
+      type: 'found', date: '2024-01-01', itemName: 'Notebook', description: 'Blue',
+      location: '{"block":"A","floor":"1","room":"102"}', ...fields,
+    };
+    for (const [name, value] of Object.entries(values)) body.set(name, value);
+    if (file) body.set('image', file, filename);
+    return fetch(url + '/api/posts', { method: 'POST', headers, body });
+  };
+  const png = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' });
+
+  assert.equal((await request({ date: '2099-01-01' }, png)).status, 400);
+  assert.equal((await request({ date: '2024-02-31' }, png)).status, 400);
+  assert.equal((await request({ type: 'other' }, png)).status, 400);
+  assert.equal((await request({}, new Blob(['not an image'], { type: 'image/png' }))).status, 415);
+  assert.equal((await request({}, new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: 'image/png' }))).status, 413);
+  assert.equal(upload.mock.callCount(), 0);
+  assert.equal(save.mock.callCount(), 0);
+  assert.equal(pending.mock.callCount(), 0);
+
+  const largestAllowed = Buffer.alloc(5 * 1024 * 1024);
+  Buffer.from('89504e470d0a1a0a', 'hex').copy(largestAllowed);
+  const created = await request({}, new Blob([largestAllowed], { type: 'image/png' }));
+  assert.equal(created.status, 201);
+  const [job] = pending.mock.calls[0].arguments;
+  const publicId = upload.mock.calls[0].arguments[1].public_id;
+  const data = await created.json();
+  assert.equal(job._id, publicId);
+  assert.equal(save.mock.calls[0].this.imagePublicId, publicId);
+  assert.equal(data.imageUrl, 'https://example.test/' + publicId);
+  assert.equal(data.imagePublicId, undefined);
+
+  upload.mock.mockImplementationOnce(async () => { throw new Error('private provider details'); });
+  const failed = await request({}, png);
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { message: 'Could not upload the image. Try again.' });
+  assert.equal(pending.mock.callCount(), 2);
+  assert.equal(save.mock.callCount(), 1);
+
+  save.mock.mockImplementationOnce(async () => { throw new Error('database unavailable'); });
+  const unsaved = await request({}, png);
+  assert.equal(unsaved.status, 500);
+  assert.equal(pending.mock.callCount(), 3);
+  assert.equal(pending.mock.calls[2].arguments[0]._id, upload.mock.calls[2].arguments[1].public_id);
+});
+
+test('listing deletion queues image cleanup and the worker preserves live assets and retries provider errors', async (t) => {
+  const headers = { Authorization: 'Bearer ' + tokenFor(studentId) };
+  t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
+  const used = 'lost_found_posts/used';
+  const removed = 'lost_found_posts/removed';
+  const retry = 'lost_found_posts/retry';
+  const writes = [];
+  const expires = new Date();
+  const post = { userId: studentId, imagePublicId: removed, deleteOne: async () => writes.push('deleted listing') };
+  t.mock.method(Post, 'findById', () => ({ select: async () => post }));
+  t.mock.method(ImageCleanup, 'updateOne', async (query) => writes.push(query._id));
+  const response = await fetch(url + '/api/posts/' + postId, { method: 'DELETE', headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(writes, [removed, 'deleted listing', removed]);
+
+  t.mock.method(ImageCleanup, 'find', () => ({ sort: () => ({ limit: () => ({
+    lean: async () => [used, removed, retry].map((_id) => ({ _id, nextAttemptAt: expires })),
+  }) }) }));
+  t.mock.method(Post, 'exists', async ({ imagePublicId }) => imagePublicId === used);
+  const cleanup = t.mock.method(ImageCleanup, 'deleteOne', async () => {});
+  const destroy = t.mock.method(cloudinary.uploader, 'destroy', async (id) => {
+    if (id === retry) throw new Error('provider unavailable');
+    return { result: 'not found' };
+  });
+  await cleanPostImages();
+  assert.deepEqual(destroy.mock.calls.map(({ arguments: args }) => args[0]), [removed, retry]);
+  assert.deepEqual(cleanup.mock.calls.map(({ arguments: args }) => args[0]._id), [used, removed]);
+  assert.equal(writes.at(-1), retry);
+});
+
+test('history and live read receipts apply only to the selected incoming message IDs', async (t) => {
+  const headers = { Authorization: 'Bearer ' + tokenFor(studentId), 'Content-Type': 'application/json' };
+  t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
+  t.mock.method(User, 'exists', async () => true);
+  t.mock.method(Post, 'exists', async () => true);
+  const readId = new mongoose.Types.ObjectId();
+  const sentId = new mongoose.Types.ObjectId();
+  const incoming = { _id: readId, receiverId: studentId, isRead: false };
+  t.mock.method(Message, 'find', () => ({ sort: async () => [incoming, { _id: sentId, receiverId: ownerId, isRead: false }] }));
+  const update = t.mock.method(Message, 'updateMany', async () => {});
+
+  const historyUrl = url + '/api/messages/' + postId + '/' + ownerId;
+  const history = await fetch(historyUrl, { headers });
+  assert.equal(history.status, 200);
+  assert.equal((await history.json())[0].isRead, true);
+  const [readFilter] = update.mock.calls[0].arguments;
+  assert.deepEqual(readFilter._id.$in, [readId]);
+  assert.equal(readFilter.receiverId, studentId);
+  assert.equal(readFilter.senderId, String(ownerId));
+  assert.equal(readFilter.postId, String(postId));
+
+  const liveId = String(new mongoose.Types.ObjectId());
+  const live = await fetch(historyUrl + '/read', { method: 'PATCH', headers, body: JSON.stringify({ messageIds: [liveId] }) });
+  assert.equal(live.status, 204);
+  assert.deepEqual(update.mock.calls[1].arguments[0]._id.$in, [liveId]);
+});
+
+test('public search uses literal text, invalid IDs get JSON errors, and a disconnected DB is not ready', async (t) => {
+  const lookup = t.mock.method(Post, 'find', () => ({ populate: () => ({ sort: async () => [] }) }));
+  assert.equal((await fetch(url + '/api/posts?search=' + encodeURIComponent('Kit [A]'))).status, 200);
+  assert.deepEqual(lookup.mock.calls[0].arguments[0], { itemName: { $regex: 'Kit \\[A\\]', $options: 'i' } });
+  assert.equal((await fetch(url + '/api/posts?type=unknown')).status, 400);
+  const invalid = await fetch(url + '/api/posts/invalid');
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(await invalid.json(), { message: 'Invalid post ID' });
+  const ready = await fetch(url + '/health/ready');
+  assert.equal(ready.status, 503);
+  assert.deepEqual(await ready.json(), { ready: false });
 });
 
 test('chat requires a student session and delivers an authenticated listing message', { timeout: 5000 }, async (t) => {

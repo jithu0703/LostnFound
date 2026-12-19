@@ -129,6 +129,28 @@ export const getUnreadCount = async (req, res) => {
   }
 };
 
+const markMessagesRead = (postId, senderId, receiverId, ids) => Message.updateMany(
+  { _id: { $in: ids }, postId, senderId, receiverId, isRead: false },
+  { $set: { isRead: true } },
+);
+
+export const markConversationRead = async (req, res) => {
+  const { postId, userId } = req.params;
+  const ids = req.body?.messageIds;
+  if (!mongoose.isObjectIdOrHexString(postId) || !mongoose.isObjectIdOrHexString(userId) ||
+      !Array.isArray(ids) || ids.length < 1 || ids.length > 100 || !ids.every(mongoose.isObjectIdOrHexString)) {
+    return res.status(400).json({ message: 'Invalid message selection' });
+  }
+
+  try {
+    await markMessagesRead(postId, userId, req.user._id, ids);
+    res.status(204).end();
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Error marking messages as read' });
+  }
+};
+
 // Get message history and mark as read
 export const getMessages = async (req, res) => {
   try {
@@ -152,16 +174,11 @@ export const getMessages = async (req, res) => {
       ]
     }).sort({ createdAt: 1 });
 
-    // Mark as read
-    await Message.updateMany(
-      {
-        postId,
-        senderId: userId,
-        receiverId: myId,
-        isRead: false
-      },
-      { isRead: true }
-    );
+    const incoming = messages.filter((message) => !message.isRead && message.receiverId.equals(myId));
+    if (incoming.length) {
+      await markMessagesRead(postId, userId, myId, incoming.map((message) => message._id));
+      for (const message of incoming) message.isRead = true;
+    }
 
     res.json(messages);
   } catch (error) {

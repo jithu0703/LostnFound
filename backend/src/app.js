@@ -1,5 +1,5 @@
 import express from 'express';
-import dotenv from "dotenv";
+import mongoose from 'mongoose';
 import cors from 'cors';
 import morgan from 'morgan';
 import helmet from 'helmet';
@@ -40,6 +40,11 @@ app.use('/api/admin', adminRoutes);
 
 app.get('/', (req, res) => {
   res.send('API running...');
+});
+
+app.get('/health/ready', (_req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ ready });
 });
 
 export default app;

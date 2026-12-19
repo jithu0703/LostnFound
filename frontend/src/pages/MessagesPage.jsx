@@ -1,6 +1,7 @@
-import { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../utils/api';
+import { MESSAGES_READ } from '../utils/messageEvents';
 import { io } from 'socket.io-client';
 import Navbar from '../components/Navbar';
 import ShadowCursor from '../components/ShadowCursor';
@@ -27,6 +28,7 @@ export default function MessagesPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const scrollRef = useRef(null);
+  const conversationRequest = useRef(null);
   
   const [user] = useState(() => JSON.parse(localStorage.getItem('currentUser') || 'null'));
   const isAuthenticated = !!user;
@@ -47,18 +49,43 @@ export default function MessagesPage() {
   const historyFailed = activeKey !== null && failedHistoryKey === activeKey;
   const messagesLoading = activeKey !== null && !messageCache.has(activeKey) && !historyFailed;
 
+  const fetchConversations = useCallback(async () => {
+    conversationRequest.current?.abort();
+    const controller = new AbortController();
+    conversationRequest.current = controller;
+    try {
+      const { data } = await api.get('/messages/conversations', { signal: controller.signal });
+      if (!controller.signal.aborted) setConversations(data);
+    } catch (error) {
+      if (!controller.signal.aborted) console.error('Error fetching conversations', error);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
+
   const receiveMessage = useEffectEvent((message) => {
     const otherId = message.senderId === (user._id || user.id) ? message.receiverId : message.senderId;
     const key = chatKey(message.postId, otherId);
     setMessageCache((cache) => key === activeKey || cache.has(key) ? mergeMessages(cache, key, [message]) : cache);
-    fetchConversations();
+    const isIncoming = message.receiverId === (user._id || user.id);
+    const isVisible = document.visibilityState === 'visible' &&
+      (isMobileChatOpen || window.matchMedia('(min-width: 768px)').matches);
+    if (isIncoming && key === activeKey && isVisible) {
+      api.patch('/messages/' + message.postId + '/' + otherId + '/read', { messageIds: [message._id] })
+        .then(() => window.dispatchEvent(new Event(MESSAGES_READ)))
+        .catch((error) => console.error('Error marking live message as read', error))
+        .finally(fetchConversations);
+    } else {
+      fetchConversations();
+    }
   });
 
   // Initialize Socket.io
   useEffect(() => {
     if (!user) return;
 
-    const newSocket = io(api.defaults.baseURL.replace(/\/api\/?$/, ""), {
+    const socketUrl = new URL(api.defaults.baseURL, window.location.origin).origin;
+    const newSocket = io(socketUrl, {
       auth: (callback) => callback({ token: localStorage.getItem('token') }),
       transports: ["websocket", "polling"],
     });
@@ -69,22 +96,10 @@ export default function MessagesPage() {
     return () => newSocket.disconnect();
   }, [user]);
 
-  // Fetch conversations on mount
-  const fetchConversations = async () => {
-    try {
-      const res = await api.get("/messages/conversations");
-      setConversations(res.data);
-      return res.data;
-    } catch (err) {
-      console.error("Error fetching conversations", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (isAuthenticated) fetchConversations();
-  }, [isAuthenticated]);
+    return () => conversationRequest.current?.abort();
+  }, [isAuthenticated, fetchConversations]);
 
   // Handle URL query parameters for starting a chat
   useEffect(() => {
@@ -117,6 +132,8 @@ export default function MessagesPage() {
 
       setMessageCache((cache) => mergeMessages(cache, activeKey, data));
       setFailedHistoryKey((key) => key === activeKey ? null : key);
+      window.dispatchEvent(new Event(MESSAGES_READ));
+      fetchConversations();
     }).catch((error) => {
       if (controller.signal.aborted) return;
 
@@ -132,7 +149,7 @@ export default function MessagesPage() {
     });
 
     return () => controller.abort();
-  }, [activeKey, postId, otherUserId]);
+  }, [activeKey, postId, otherUserId, fetchConversations]);
 
   // Auto-scroll to bottom
   useEffect(() => {

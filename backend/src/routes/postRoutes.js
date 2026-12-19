@@ -7,10 +7,11 @@ import {
   deletePost
 } from '../controllers/postController.js';
 import { protect } from '../middleware/authMiddleware.js';
-import upload from '../middleware/uploadMiddleware.js';
-import { uploadToCloudinary } from '../middleware/uploadToCloudinary.js';
+import { parsePostImage } from '../middleware/uploadMiddleware.js';
+import { validatePostId } from '../services/postInputs.js';
 
 const router = express.Router();
+router.param('id', validatePostId);
 
 router.get('/', getPosts);
 router.get('/:id', getPostById);
@@ -19,8 +20,7 @@ router.delete('/:id', protect, deletePost);
 router.post(
   '/',
   protect,
-  upload.single('image'),
-  uploadToCloudinary,
+  parsePostImage,
   createPost
 );
 

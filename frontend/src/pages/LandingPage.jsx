@@ -5,6 +5,8 @@ import LoginModal from '../components/LoginModal';
 import ReportLostForm from '../components/ReportLostForm';
 import PostFoundForm from '../components/PostFoundForm';
 import ShadowCursor from '../components/ShadowCursor';
+import api from '../utils/api';
+import { clearStudentSession, studentReturnTo } from '../utils/studentSession';
 import './LandingPage.css';
 
 export default function LandingPage() {
@@ -12,33 +14,47 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [showLogin, setShowLogin] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [manualLogin, setShowLogin] = useState(false);
   const [user, setUser] = useState(null);
   const [heroMode, setHeroMode] = useState('split');
 
+  const isAuthenticated = !!user;
+  const params = new URLSearchParams(location.search);
+  const requestedLogin = params.get('login') === 'true';
+  const returnTo = studentReturnTo(params.get('returnTo'));
+  const showLogin = manualLogin || (requestedLogin && !isAuthenticated);
+
   useEffect(() => {
-    const storedUser = localStorage.getItem("currentUser");
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-      setIsAuthenticated(true);
-    }
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    const controller = new AbortController();
+
+    api.get('/auth/me', { signal: controller.signal, skipStudentRedirect: true }).then(({ data }) => {
+      if (controller.signal.aborted || localStorage.getItem('token') !== token) return;
+      localStorage.setItem('currentUser', JSON.stringify(data));
+      setUser(data);
+    }).catch(() => {
+      if (!controller.signal.aborted && !localStorage.getItem('token')) setUser(null);
+    });
+
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get('login') === 'true' && !isAuthenticated) {
-      setShowLogin(true);
-      // Clean up the URL to prevent re-triggering
-      navigate('/', { replace: true });
-    }
-  }, [location, isAuthenticated, navigate]);
+    if (requestedLogin && isAuthenticated && returnTo) navigate(returnTo, { replace: true });
+  }, [requestedLogin, isAuthenticated, returnTo, navigate]);
+
+  const closeLogin = () => {
+    setShowLogin(false);
+    if (!requestedLogin) return;
+    params.delete('login');
+    params.delete('returnTo');
+    navigate({ pathname: '/', search: params.toString(), hash: location.hash }, { replace: true });
+  };
 
   const handleLogout = () => {
-    localStorage.removeItem("currentUser");
-    localStorage.removeItem("token");
+    clearStudentSession();
     setUser(null);
-    setIsAuthenticated(false);
   };
 
   const requireAuth = (action) => {
@@ -380,12 +396,12 @@ export default function LandingPage() {
       {/* Login Modal Overlay */}
       {showLogin && (
         <LoginModal 
-          onClose={() => setShowLogin(false)} 
+          onClose={closeLogin}
           onLoginSuccess={(userData) => {
             setUser(userData);
-            setIsAuthenticated(true);
-            setShowLogin(false);
-          }} 
+            if (returnTo) navigate(returnTo, { replace: true });
+            else closeLogin();
+          }}
         />
       )}
 
