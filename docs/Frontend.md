@@ -15,8 +15,9 @@ Key Routes:
 - `/`: `LandingPage.jsx` - The marketing/home page.
 - `/posts`: `PostsPage.jsx` - The main feed showing lost and found items.
 - `/posts/:id`: `PostDetailsPage.jsx` - Detailed view of a specific item.
-- `/login`: `LoginPage.jsx` (Or handled via `LoginModal.jsx`).
-- `/messages`: `MessagesPage.jsx` - The chat interface (Protected Route).
+- Student login and signup open in `LoginModal.jsx` on the landing page.
+- `/messages` opens the protected chat page.
+- `/admin/login` and `/admin/posts` provide admin sign-in and moderation.
 
 ## Key Components
 
@@ -27,17 +28,14 @@ Key Routes:
 ## State Management
 
 State is primarily managed locally within components using React hooks (`useState`, `useEffect`).
-For cross-cutting concerns like Authentication, context or custom hooks (often wrapping Axios interceptors) are used.
+Student and admin sessions use separate localStorage entries and API clients.
 
 ### API Communication
 
 Axios is used for HTTP requests.
-- `withCredentials: true` is configured globally or per-request so that the HTTP-only JWT cookies are automatically sent with every request to the backend.
+- The student Axios interceptor attaches the localStorage token as a bearer token. The admin client uses a separate admin token.
 
 ### Real-Time Sockets
 
-In the `MessagesPage.jsx` or a global context, `socket.io-client` connects to the backend:
-```javascript
-const socket = io(import.meta.env.VITE_API_BASE_URL);
-```
+`MessagesPage.jsx` connects to the API origin with `socket.io-client` and supplies the student token in the handshake.
 - It listens for `receiveMessage` events to update the local chat state immediately, providing a seamless user experience.

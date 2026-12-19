@@ -10,7 +10,7 @@ The models are defined using Mongoose (`backend/src/models/`).
 Stores user information.
 - `name`: String, required.
 - `email`: String, required, unique. Includes Regex validation.
-- `password`: String, required, min length 7. (Hashed using bcrypt before saving).
+- `password`: String, required. Stored as a bcrypt hash. Signup requires at least six characters and at most 72 bytes.
 - `phone`: String, required, unique. Must be exactly 10 digits.
 - `timestamps`: Automatically manages `createdAt` and `updatedAt`.
 
@@ -28,38 +28,37 @@ Represents an item that is reported as lost or found.
 Handles chat messages between users.
 - `senderId`: ObjectId reference to `User`.
 - `receiverId`: ObjectId reference to `User`.
-- `content`: String, the actual message text.
-- `read`: Boolean, defaults to false.
+- `postId` references the post.
+- `messageText` contains the message text.
+- `isRead` defaults to false.
 
 ## API Routes Structure
 
 Routes are grouped logically in `backend/src/routes/` and managed by controllers in `backend/src/controllers/`.
 
 ### Authentication (`/api/auth`)
-- `POST /register`: Creates a new user, hashes password, sets HTTP-only cookie.
-- `POST /login`: Verifies credentials, sets HTTP-only cookie.
-- `POST /logout`: Clears the cookie.
-- `GET /me`: Returns the currently authenticated user based on the cookie.
+- `POST /signup` requests a verification code or completes signup with `challengeId` and `code`.
+- `POST /login` checks credentials and returns a token after any required email verification.
+- Logout clears the browser session.
+- `GET /me` returns the authenticated student.
 
 ### Posts (`/api/posts`)
-- `GET /`: Retrieves all posts (often with filtering/pagination logic).
+- `GET /` retrieves posts with optional `type` and `search` filters.
 - `GET /:id`: Retrieves a specific post by its ID.
 - `POST /`: Creates a new post. (Protected route, uses Multer middleware for image upload).
-- `PUT /:id`: Updates a post. (Protected).
 - `DELETE /:id`: Deletes a post. (Protected).
 
 ### Messages (`/api/messages`)
-- `GET /:userId`: Gets conversation history with a specific user. (Protected).
-- `POST /`: Sends a new message. (Protected).
+- `GET /conversations`, `/unreadCount`, and `/:postId/:userId` provide the inbox, unread count, and history.
+- `PATCH /:postId/:userId/read` marks selected incoming messages as read.
+- `POST /` saves a message without emitting a socket event. Message routes require a student session.
 
 ## Middleware
 
-- `authMiddleware.js`: Reads the JWT from the HTTP-only cookie. If valid, attaches the `userId` to `req.user` and allows the request to proceed. If missing or invalid, returns a 401/403.
-- `uploadMiddleware.js`: Uses Multer to parse `multipart/form-data`. configured to either save files to the `/uploads` directory or stream them to Cloudinary.
+- `authMiddleware.js` validates the bearer token and attaches the student to `req.user`.
+- `uploadMiddleware.js` validates multipart images. The post service uploads to Cloudinary and schedules cleanup. The `/uploads` route serves existing local files.
 
 ## WebSocket Integration (`app.js` / `server.js`)
 
-Socket.io is initialized alongside the Express server.
-- Clients connect and pass their user ID.
-- The server maintains a mapping of `userId` -> `socketId`.
-- When a `POST /api/messages` request is successful, the server emits a `receiveMessage` event directly to the recipient's active socket, enabling instant UI updates.
+Socket.IO authenticates the student token in the handshake and joins a user room. The `sendMessage` event saves and emits to both user rooms, then acknowledges the result.
+The HTTP send endpoint saves messages without emitting a socket event.

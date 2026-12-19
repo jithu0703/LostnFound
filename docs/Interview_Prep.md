@@ -5,7 +5,7 @@ This guide is designed to help you explain your Campus Lost & Found project effe
 ## 1. The "Elevator Pitch"
 
 **How to introduce the project:**
-"I built a full-stack Campus Lost & Found application. It's a MERN stack app—using MongoDB, Express, React, and Node.js. It allows students to report lost or found items with image uploads and features a real-time messaging system built with Socket.io so users can coordinate returning items. I focused heavily on security, using HTTP-only cookies for JWT authentication, and performance, by utilizing Vite and the new React Compiler on the frontend."
+"I built a full-stack Campus Lost & Found application. It's a MERN stack app—using MongoDB, Express, React, and Node.js. It allows students to report lost or found items with image uploads and features a real-time messaging system built with Socket.io so users can coordinate returning items. I focused heavily on security, using bearer tokens and campus email verification, and performance, by utilizing Vite and the new React Compiler on the frontend."
 
 ## 2. Key Architectural Decisions to Discuss
 
@@ -15,7 +15,7 @@ Interviewers love to know *why* you chose specific technologies.
 **Answer:** CRA uses Webpack under the hood, which bundles the entire application before serving it, leading to slow startup times as the app grows. Vite uses native ES modules to serve code, meaning server start is almost instant, and Hot Module Replacement (HMR) is incredibly fast regardless of app size.
 
 ### Why HTTP-Only Cookies for JWT instead of LocalStorage?
-**Answer:** Storing JWTs in `localStorage` makes them vulnerable to Cross-Site Scripting (XSS) attacks because any JavaScript running on the page can access them. By setting the token in an HTTP-only cookie, the browser automatically attaches it to network requests, but JavaScript cannot read it, significantly improving security.
+**Answer:** The client stores the JWT in localStorage and sends it as a bearer token. JavaScript can access that token, so XSS prevention remains important.
 
 ### How did you handle Image Uploads?
 **Answer:** When a user uploads an image, the frontend sends a `multipart/form-data` request. On the backend, I used the `Multer` middleware to parse the incoming file stream. I then integrated Cloudinary to store the images externally so my Node server doesn't get bloated with static assets, and Cloudinary provides an optimized URL that I save into my MongoDB `Post` document.
@@ -35,7 +35,7 @@ Interviewers love to know *why* you chose specific technologies.
 **A:** Since Mongoose is an ODM (Object Data Modeling) library, I define schemas in my code (`User.js`, `Post.js`). If I need a new field, I update the schema. MongoDB is flexible (NoSQL), so old documents just won't have the new field unless I run a migration script to update them, or I can provide default values in the Mongoose schema for backward compatibility.
 
 **Q: How do you handle CORS issues?**
-**A:** Since the frontend and backend run on different ports (or domains in production), the browser's Same-Origin Policy blocks requests. I configured the `cors` middleware on my Express backend to explicitly allow requests from my frontend's origin and set `credentials: true` so that the HTTP-only cookies are allowed to be passed back and forth.
+**A:** The backend CORS configuration allows requests from the configured frontend origin. The client sends the token in an Authorization header.
 
 ## 4. Challenges You Should Be Ready to Discuss
 
