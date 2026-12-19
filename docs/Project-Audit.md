@@ -45,9 +45,9 @@ The review covered signup and sessions, posting and browsing, messaging, moderat
 
 | ID | Inconsistency and impact | Recommended correction |
 | --- | --- | --- |
-| P3-01 | **Authentication documentation describes an obsolete contract.** The docs show `/register`, a logout endpoint, and HTTP-only cookies. The app uses `/signup`, JSON bearer tokens in `localStorage`, and client-side logout. [Backend docs](./Backend.md#L38), [User routes](../backend/src/routes/userRoutes.js#L12), [Login modal](../frontend/src/components/LoginModal.jsx#L30), [API interceptor](../frontend/src/utils/api.js#L7), [Logout handler](../frontend/src/pages/LandingPage.jsx#L37) | Update the route and session documentation to match the implemented contract. |
-| P3-02 | **Messaging and upload docs describe inactive paths.** The docs say an HTTP message send emits the socket event and describe a local image upload path. HTTP currently persists only, the browser sends over Socket.IO, and new file uploads go to Cloudinary. The described `content` and `read` fields also differ from `messageText` and `isRead`. [Backend docs](./Backend.md#L28), [Transport docs](./Backend.md#L58), [HTTP send](../backend/src/controllers/messageController.js#L5), [Message model](../backend/src/models/Message.js#L22), [Post route](../backend/src/routes/postRoutes.js#L17) | Document both message transports accurately and distinguish static file serving from the active upload path. |
-| P3-03 | **An obsolete login page remains in the source and route docs.** The router uses the landing-page modal. The unmounted page implements a separate local account store containing plaintext passwords. [Frontend docs](./Frontend.md#L16), [App routes](../frontend/src/App.jsx#L10), [Legacy login page](../frontend/src/pages/LoginPage.jsx#L24) | Remove the unused page and update the route guide. |
+| P3-01 | Documentation or legacy code inconsistency. | **Fixed.** Authentication docs now describe email verification and bearer tokens. |
+| P3-02 | Documentation or legacy code inconsistency. | **Fixed.** Messaging and upload docs now reflect the implemented transports and Cloudinary flow. |
+| P3-03 | Documentation or legacy code inconsistency. | **Fixed.** The unused legacy login page was removed and the route guide updated. |
 
 ## Verification
 

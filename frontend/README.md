@@ -63,5 +63,5 @@ frontend/
 
 ## Notes
 
-- API requests should go through the `services/` layer rather than calling `fetch` directly in components.
-- Auth state is managed via context and persists across page reloads using the HTTP-only session cookie set by the backend — there is no token stored in `localStorage`.
+- Student requests use `src/utils/api.js`. Admin requests use a separate client and token.
+- Student tokens and user details are stored in localStorage. Protected routes validate sessions through `/api/auth/me`. Logout clears the session.

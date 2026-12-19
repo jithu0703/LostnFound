@@ -7,7 +7,7 @@ REST API for the Campus Lost & Found application. Handles authentication, item l
 - **Runtime** — Node.js
 - **Framework** — Express
 - **Database** — MongoDB via Mongoose
-- **Auth** — JWT stored in HTTP-only cookies
+- **Auth** - JWT bearer tokens
 - **Uploads** — Multer
 - **Password hashing** — bcrypt
 
@@ -81,26 +81,24 @@ backend/
 
 | Method | Endpoint | Description | Auth required |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Create a new account | No |
-| `POST` | `/api/auth/login` | Log in and receive a session cookie | No |
+| `POST` | `/api/auth/signup` | Begin or complete email-verified signup | No |
+| `POST` | `/api/auth/login` | Log in or verify an existing account | No |
 | `GET` | `/api/auth/me` | Get the current authenticated user | Yes |
 | `DELETE` | `/api/auth/:id` | Delete your own account | Yes |
 
 ### Items
 
+- `GET /api/posts` lists posts. `GET /api/posts/:id` returns one post.
+- `POST /api/posts` creates a post and `DELETE /api/posts/:id` deletes an owned post. These operations require a student session.
+
 | Method | Endpoint | Description | Auth required |
 |---|---|---|---|
-| `POST` | `/api/items` | Post a lost or found item | Yes |
-| `GET` | `/api/items` | List all items | No |
-| `GET` | `/api/items/:id` | Get a single item by ID | No |
-| `PUT` | `/api/items/:id` | Update an item | Yes |
-| `DELETE` | `/api/items/:id` | Delete an item | Yes |
 
 ---
 
 ## Authentication
 
-All protected routes expect a valid JWT. The token is issued on login and stored in an HTTP-only cookie — it is never exposed to JavaScript on the client.
+Protected routes expect an Authorization bearer token. The browser stores student tokens in localStorage and clears them on logout.
 
 Protected routes use the `protect` middleware:
 
@@ -112,7 +110,7 @@ router.get('/me', protect, getMe)
 
 ## Roadmap
 
-- [ ] Real-time chat between users (Socket.io)
+- [x] Real-time chat between users (Socket.io)
 - [ ] In-app notifications
 - [ ] Advanced search and filtering
 - [ ] Role-based access control (admin, student)

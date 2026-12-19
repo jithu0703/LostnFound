@@ -52,7 +52,7 @@ The frontend runs on `http://localhost:5173` and calls `http://localhost:5000/ap
 | Frontend | React 19, Vite, React Compiler |
 | Backend | Node.js, Express |
 | Database | MongoDB via Mongoose |
-| Auth | JWT (HTTP-only cookies) |
+| Auth | JWT bearer tokens |
 | File Uploads | Multer |
 
 ---
