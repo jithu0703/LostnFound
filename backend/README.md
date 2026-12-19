@@ -15,6 +15,8 @@ REST API for the Campus Lost & Found application. Handles authentication, item l
 
 ## Setup
 
+Use Node.js 24 LTS.
+
 **1. Install dependencies**
 
 ```bash

@@ -24,7 +24,7 @@ You'll need to run both the frontend and backend simultaneously during developme
 
 **Prerequisites**
 
-- Node.js v18+
+- Node.js 24 LTS
 - A MongoDB instance (local or Atlas)
 
 **Quick start**
@@ -68,6 +68,8 @@ Jithendra
 This app is configured for deployment on **Vercel** (Frontend) and **Render** (Backend).
 
 ### Backend (Render)
+Use Node.js 24 for the service. The root `package.json` declares `24.x`. Check that the Render `NODE_VERSION` setting, if present, also selects Node.js 24. [Render Node.js version settings](https://render.com/docs/node-version)
+
 1. Set the Root Directory to `backend`
 2. Set the Build Command to `npm install`
 3. Set the Start Command to `npm start` (make sure your `package.json` has `"start": "node server.js"`)
@@ -80,6 +82,8 @@ This app is configured for deployment on **Vercel** (Frontend) and **Render** (B
    - `CLIENT_URL`: Set this to your live **Vercel domain** (e.g., `https://lostnfound.vercel.app`)
 
 ### Frontend (Vercel)
+Use Node.js 24 for the build. The frontend `package.json` declares `24.x`. [Vercel Node.js version settings](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
+
 1. Set the Root Directory to `frontend`
 2. The Build Command and Output Directory should be automatically detected by Vercel for a Vite project.
 3. Add the following Environment Variable:

@@ -16,6 +16,8 @@ The React Compiler handles memoization automatically — avoid manually adding `
 
 **1. Install dependencies**
 
+Use Node.js 24 LTS.
+
 ```bash
 npm install
 ```

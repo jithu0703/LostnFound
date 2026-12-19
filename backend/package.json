@@ -1,6 +1,9 @@
 {
   "name": "backend",
   "version": "1.0.0",
+  "engines": {
+    "node": "24.x"
+  },
   "description": "REST API for the Campus Lost & Found application. Handles authentication, item listings, and file uploads.",
   "main": "index.js",
   "scripts": {

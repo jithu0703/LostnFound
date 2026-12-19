@@ -11,7 +11,7 @@ Welcome to the documentation for the Campus Lost & Found project! This repositor
 
 ## Getting Started
 
-To run the project locally, you need two terminals.
+Use Node.js 24 LTS and two terminals to run the project locally.
 
 **Terminal 1 (Backend)**
 ```bash
