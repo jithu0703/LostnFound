@@ -73,35 +73,3 @@ export const adminDeletePost = async (req, res) => {
     res.status(500).json({ message: "Error deleting post" });
   }
 };
-
-// ── Seed Admin (one-time setup) ──────────────────────────────────────────────
-export const seedAdmin = async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
-
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: "name, email and password are required" });
-    }
-
-    const existing = await Admin.findOne({ email });
-    if (existing) {
-      return res.status(400).json({ message: "Admin already exists with this email" });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const count = await Admin.countDocuments();
-
-    const newAdmin = new Admin({
-      adminId: count + 1,
-      name,
-      email,
-      password: hashedPassword,
-    });
-
-    await newAdmin.save();
-    res.status(201).json({ message: "Admin created successfully", admin: { email, name } });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: "Error creating admin" });
-  }
-};
