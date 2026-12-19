@@ -10,7 +10,7 @@ export const protectAdmin = async (req, res, next) => {
   ) {
     try {
       token = req.headers.authorization.split(" ")[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || "SECRET_KEY");
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       // Must have role: "admin" in the token
       if (decoded.role !== "admin") {

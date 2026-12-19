@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
 export const authenticateUser = async (token) => {
-  const claims = jwt.verify(token, process.env.JWT_SECRET || 'SECRET_KEY');
+  const claims = jwt.verify(token, process.env.JWT_SECRET);
   if (typeof claims.id !== 'string' || claims.role || !Number.isFinite(claims.exp)) {
     throw new Error('Invalid student session');
   }

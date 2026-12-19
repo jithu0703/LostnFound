@@ -1,27 +1,15 @@
 import Message from "../models/Message.js";
-import mongoose from "mongoose";
+import { createMessage, MessageInputError } from "../services/createMessage.js";
 
 // Send a new message (HTTP fallback or direct)
 export const sendMessage = async (req, res) => {
   try {
-    const { receiverId, postId, messageText } = req.body;
-    const senderId = req.user._id;
-
-    if (!receiverId || !postId || !messageText) {
-      return res.status(400).json({ message: "Missing required fields" });
-    }
-
-    const newMessage = new Message({
-      senderId,
-      receiverId,
-      postId,
-      messageText,
-      isRead: false
-    });
-
-    await newMessage.save();
+    const newMessage = await createMessage(req.user._id, req.body);
     res.status(201).json(newMessage);
   } catch (error) {
+    if (error instanceof MessageInputError) {
+      return res.status(error.status).json({ message: error.message });
+    }
     console.error(error);
     res.status(500).json({ message: "Error sending message" });
   }

@@ -62,7 +62,7 @@ export const addUser = async (req, res) => {
     const expiresIn = rememberMe ? '30d' : '1h';
     const token = jwt.sign(
       { id: newUser._id, email: newUser.email },
-      process.env.JWT_SECRET || 'SECRET_KEY',
+      process.env.JWT_SECRET,
       { expiresIn }
     );
 
@@ -101,7 +101,7 @@ export const loginUser = async (req, res) => {
     const expiresIn = rememberMe ? '30d' : '1h';
     const token = jwt.sign(
       { id: user._id, email: user.email },
-      process.env.JWT_SECRET || 'SECRET_KEY',
+      process.env.JWT_SECRET,
       { expiresIn }
     );
 
@@ -129,6 +129,7 @@ export const deleteUser = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    req.app.emit('userDeleted', req.user._id.toString());
     res.json({ message: 'User deleted' });
 
   } catch (error) {

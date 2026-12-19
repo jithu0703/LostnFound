@@ -11,12 +11,14 @@ export default function MessagesPage() {
   const navigate = useNavigate();
   const scrollRef = useRef(null);
   
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem("currentUser") || "null"));
-  const [isAuthenticated, setIsAuthenticated] = useState(!!user);
+  const [user] = useState(() => JSON.parse(localStorage.getItem('currentUser') || 'null'));
+  const isAuthenticated = !!user;
   const [conversations, setConversations] = useState([]);
   const [activeChat, setActiveChat] = useState(null); // { postId, otherUser }
   const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
+  const [sendError, setSendError] = useState('');
+  const [sending, setSending] = useState(false);
   const [socket, setSocket] = useState(null);
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -29,12 +31,10 @@ export default function MessagesPage() {
     if (!user) return;
 
     const newSocket = io(api.defaults.baseURL.replace(/\/api\/?$/, ""), {
-      withCredentials: true,
+      auth: (callback) => callback({ token: localStorage.getItem('token') }),
       transports: ["websocket", "polling"],
     });
     setSocket(newSocket);
-
-    newSocket.emit("joinRoom", { userId: user._id || user.id });
 
     newSocket.on("receiveMessage", (message) => {
       const cacheKey = `${message.postId}-${message.senderId === (user._id || user.id) ? message.receiverId : message.senderId}`;
@@ -178,19 +178,29 @@ export default function MessagesPage() {
 
   const handleSendMessage = (e) => {
     e.preventDefault();
-    if (!newMessageText.trim() || !activeChat || !socket) return;
+    if (!newMessageText.trim() || !activeChat || sending) return;
+    if (!socket?.connected) {
+      setSendError('Chat is disconnected. Your draft is still here.');
+      return;
+    }
 
+    const sentText = newMessageText;
     const messageData = {
-      senderId: user._id || user.id,
       receiverId: activeChat.otherUser._id,
       postId: activeChat.postId,
-      messageText: newMessageText
+      messageText: sentText
     };
 
-    // Emit via socket for real-time
-    socket.emit("sendMessage", messageData);
-    
-    setNewMessageText("");
+    setSending(true);
+    setSendError('');
+    socket.timeout(10000).emit('sendMessage', messageData, (error, result) => {
+      setSending(false);
+      if (error || !result?.ok) {
+        setSendError(result?.error || 'Delivery could not be confirmed. Check the conversation before retrying.');
+        return;
+      }
+      setNewMessageText((draft) => draft === sentText ? '' : draft);
+    });
   };
 
   if (!isAuthenticated) {
@@ -337,6 +347,7 @@ export default function MessagesPage() {
 
               {/* Chat Input */}
               <form onSubmit={handleSendMessage} className="p-8 chat-input-container">
+                {sendError && <p role="alert" className="mb-3 text-sm text-red-300">{sendError}</p>}
                 <div className="relative group">
                   <input 
                     type="text"
@@ -347,6 +358,7 @@ export default function MessagesPage() {
                   />
                   <button 
                     type="submit"
+                    disabled={sending}
                     className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 bg-found-gold text-white px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl font-bold uppercase tracking-widest transition-all hover:scale-105 active:scale-95 cursor-none"
                   >
                     <span className="hidden sm:inline text-[10px]">Transmit</span>

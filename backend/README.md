@@ -37,6 +37,8 @@ npm run dev    # development (nodemon)
 npm start      # production
 ```
 
+The server requires a configured `JWT_SECRET`.
+
 ### Provision an administrator
 
 From `backend/`, set `MONGO_URI`, `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in a trusted operator process environment and run `npm run admin:create`. Supply the password through your secret manager or other private environment injection and clear it when finished. The command rejects an existing email and preserves existing accounts. Administrator login remains at `POST /api/admin/login`.
