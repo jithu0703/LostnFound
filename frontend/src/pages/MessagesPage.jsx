@@ -1,10 +1,27 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../utils/api';
 import { io } from 'socket.io-client';
 import Navbar from '../components/Navbar';
 import ShadowCursor from '../components/ShadowCursor';
 import './LandingPage.css';
+
+const CACHE_LIMIT = 10;
+const EMPTY_MESSAGES = [];
+const chatKey = (postId, userId) => `${postId}-${userId}`;
+
+function mergeMessages(cache, key, messages) {
+  const merged = new Map(messages.map((message) => [message._id, message]));
+  for (const message of cache.get(key) || EMPTY_MESSAGES) {
+    if (!merged.has(message._id)) merged.set(message._id, message);
+  }
+
+  const next = new Map(cache);
+  next.delete(key);
+  next.set(key, [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a._id.localeCompare(b._id)));
+  if (next.size > CACHE_LIMIT) next.delete(next.keys().next().value);
+  return next;
+}
 
 export default function MessagesPage() {
   const location = useLocation();
@@ -15,16 +32,27 @@ export default function MessagesPage() {
   const isAuthenticated = !!user;
   const [conversations, setConversations] = useState([]);
   const [activeChat, setActiveChat] = useState(null); // { postId, otherUser }
-  const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
   const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
   const [socket, setSocket] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [messagesLoading, setMessagesLoading] = useState(false);
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
-  const [messageCache, setMessageCache] = useState({}); // { 'postId-userId': [messages] }
-  const CACHE_LIMIT = 10;
+  const [messageCache, setMessageCache] = useState(() => new Map());
+  const [failedHistoryKey, setFailedHistoryKey] = useState(null);
+  const postId = activeChat?.postId;
+  const otherUserId = activeChat?.otherUser._id;
+  const activeKey = postId && otherUserId ? chatKey(postId, otherUserId) : null;
+  const messages = messageCache.get(activeKey) ?? EMPTY_MESSAGES;
+  const historyFailed = activeKey !== null && failedHistoryKey === activeKey;
+  const messagesLoading = activeKey !== null && !messageCache.has(activeKey) && !historyFailed;
+
+  const receiveMessage = useEffectEvent((message) => {
+    const otherId = message.senderId === (user._id || user.id) ? message.receiverId : message.senderId;
+    const key = chatKey(message.postId, otherId);
+    setMessageCache((cache) => key === activeKey || cache.has(key) ? mergeMessages(cache, key, [message]) : cache);
+    fetchConversations();
+  });
 
   // Initialize Socket.io
   useEffect(() => {
@@ -36,34 +64,7 @@ export default function MessagesPage() {
     });
     setSocket(newSocket);
 
-    newSocket.on("receiveMessage", (message) => {
-      const cacheKey = `${message.postId}-${message.senderId === (user._id || user.id) ? message.receiverId : message.senderId}`;
-
-      // 1. Update active chat if currently viewing it
-      setActiveChat(prevActive => {
-        if (prevActive && 
-            message.postId === prevActive.postId && 
-            (message.senderId === prevActive.otherUser._id || message.receiverId === prevActive.otherUser._id)) {
-          setMessages(prevMsgs => [...prevMsgs, message]);
-        }
-        return prevActive;
-      });
-
-      // 2. Sync with cache for future visits
-      setMessageCache(prev => {
-        const existing = prev[cacheKey] || [];
-        // Only append if not already in cache (to prevent duplicates if fetch/socket sync)
-        if (existing.some(m => m._id === message._id)) return prev;
-        
-        return {
-          ...prev,
-          [cacheKey]: [...existing, message]
-        };
-      });
-
-      // 3. Refresh archive summary
-      fetchConversations();
-    });
+    newSocket.on('receiveMessage', (message) => receiveMessage(message));
 
     return () => newSocket.disconnect();
   }, [user]);
@@ -108,52 +109,23 @@ export default function MessagesPage() {
 
   // Fetch messages when active chat changes
   useEffect(() => {
-    if (!activeChat) return;
+    if (!activeKey) return;
 
-    const cacheKey = `${activeChat.postId}-${activeChat.otherUser._id}`;
-    const cachedData = messageCache[cacheKey];
+    const controller = new AbortController();
+    api.get(`/messages/${postId}/${otherUserId}`, { signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted) return;
 
-    const fetchMessages = async (silent = false) => {
-      if (!silent) {
-        setMessages([]); // Clear for fresh context only on first load
-        setMessagesLoading(true);
-      }
+      setMessageCache((cache) => mergeMessages(cache, activeKey, data));
+      setFailedHistoryKey((key) => key === activeKey ? null : key);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
 
-      try {
-        const res = await api.get(`/messages/${activeChat.postId}/${activeChat.otherUser._id}`);
-        const freshMessages = res.data;
-        
-        setMessages(freshMessages);
-        
-        // Update Cache with Limit Management
-        setMessageCache(prev => {
-          const newCache = { ...prev, [cacheKey]: freshMessages };
-          const keys = Object.keys(newCache);
-          
-          if (keys.length > CACHE_LIMIT) {
-            // Remove oldest key (simple FIFO)
-            delete newCache[keys[0]];
-          }
-          return newCache;
-        });
+      setFailedHistoryKey(activeKey);
+      console.error('Error fetching messages', error);
+    });
 
-      } catch (err) {
-        console.error("Error fetching messages", err);
-      } finally {
-        if (!silent) setMessagesLoading(false);
-      }
-    };
-
-    if (cachedData) {
-      // Instant Load from Cache
-      setMessages(cachedData);
-      // Silent background sync
-      fetchMessages(true);
-    } else {
-      // Full Initial Fetch
-      fetchMessages(false);
-    }
-  }, [activeChat]);
+    return () => controller.abort();
+  }, [activeKey, postId, otherUserId]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -306,23 +278,24 @@ export default function MessagesPage() {
 
               {/* Messages Body */}
               <div className="flex-1 overflow-y-auto p-8 flex flex-col gap-6 custom-scrollbar">
+                {historyFailed && <p role="alert" className="text-sm text-red-300">Could not load the full conversation.</p>}
                 {messagesLoading ? (
                   <div className="flex-1 flex flex-col items-center justify-center">
                     <div className="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-found-gold"></div>
                     <p className="mt-4 font-crimson italic text-lost-muted text-lg">Fetching whispers...</p>
                   </div>
-                ) : messages.length === 0 ? (
+                ) : !historyFailed && messages.length === 0 ? (
                    <div className="flex-1 flex flex-col items-center justify-center opacity-30 text-center max-w-sm mx-auto">
                      <span className="text-4xl mb-4">✨</span>
                      <p className="font-crimson italic text-xl">The air is thin here. Start a whisper to bridge the divide.</p>
                    </div>
                 ) : null}
                 
-                {messages.map((msg, idx) => {
+                {messages.map((msg) => {
                   const isMine = (msg.senderId === user._id || msg.senderId === user.id);
                   return (
                     <div 
-                      key={idx} 
+                      key={msg._id}
                       className={`message-bubble ${isMine ? 'message-sent' : 'message-received'}`}
                     >
                       {msg.messageText}
