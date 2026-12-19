@@ -10,29 +10,31 @@ export default function Navbar({ onLoginClick, isAuthenticated, user, onLogout, 
   const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      setUnreadCount(0);
-      return;
-    }
+    if (!isAuthenticated) return;
 
+    const controller = new AbortController();
     const fetchUnreadCount = async () => {
       try {
-        const res = await api.get("/messages/unreadCount");
-        setUnreadCount(res.data.count);
+        const res = await api.get("/messages/unreadCount", { signal: controller.signal });
+        if (!controller.signal.aborted) setUnreadCount(res.data.count);
       } catch (err) {
-        console.error("Error fetching unread count", err);
+        if (!controller.signal.aborted) console.error("Error fetching unread count", err);
       }
     };
 
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 10000); // Poll every 10s
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [isAuthenticated]);
 
   const navLinks = [
     { name: 'Home', path: '/' },
     { name: 'Posts', path: '/posts' },
     { name: 'Messages', path: '/messages' },
+    { name: 'Admin', path: '/admin/login' },
   ];
 
   return (
@@ -44,10 +46,11 @@ export default function Navbar({ onLoginClick, isAuthenticated, user, onLogout, 
           <Link to="/posts" className={`transition-colors cursor-none ${location.pathname === '/posts' ? 'text-found-gold' : mode === 'found' ? 'text-lost-accent' :('text-white/60 hover:text-white')}`}>Posts</Link>
           <Link to="/messages" className={`transition-colors cursor-none relative ${location.pathname === '/messages' ? 'text-found-gold' : mode === 'found' ? 'text-lost-accent' :('text-white/60 hover:text-white')}`}>
             Messages
-            {unreadCount > 0 && (
+            {isAuthenticated && unreadCount > 0 && (
               <span className="absolute -top-1 -right-2.5 w-2 h-2 bg-red-500 rounded-full shadow-[0_0_8px_rgba(239,68,68,0.8)] animate-pulse"></span>
             )}
           </Link>
+          <Link to="/admin/login" className={`transition-colors cursor-none ${mode === 'found' ? 'text-lost-accent' : 'text-white/60 hover:text-white'}`}>Admin</Link>
         </div>
 
         {/* Center Logo */}

@@ -3,10 +3,12 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import app from '../src/app.js';
 import { attachChatSocket } from '../src/chatSocket.js';
+import Admin from '../src/models/Admin.js';
 import Message from '../src/models/Message.js';
 import Post from '../src/models/Post.js';
 import User from '../src/models/User.js';
@@ -52,6 +54,54 @@ after(async () => {
 test('admin provisioning is absent from the HTTP router', async () => {
   const response = await fetch(`${url}/api/admin/seed`, { method: 'POST' });
   assert.equal(response.status, 404);
+});
+
+test('admin UI endpoints authenticate an admin and support search and post deletion', async (t) => {
+  const password = 'test-admin-password';
+  const admin = {
+    _id: new mongoose.Types.ObjectId(), name: 'Moderator', email: 'moderator@example.test',
+    password: await bcrypt.hash(password, 4),
+  };
+  t.mock.method(Admin, 'findOne', async ({ email }) => email === admin.email ? admin : null);
+  t.mock.method(Admin, 'findById', (id) => ({ select: async () => id === String(admin._id) ? admin : null }));
+  const deletePost = t.mock.fn(async () => {});
+  const listing = { _id: postId, itemName: 'Notes (lab)', deleteOne: deletePost };
+  const query = t.mock.method(Post, 'find', () => ({
+    populate: () => ({ sort: async () => [listing] }),
+  }));
+  t.mock.method(Post, 'findById', async (id) => id === String(postId) ? listing : null);
+
+  const response = await fetch(url + '/api/admin/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: admin.email, password }),
+  });
+  assert.equal(response.status, 200);
+  const session = await response.json();
+  assert.equal(session.admin.id, String(admin._id));
+  const headers = { Authorization: 'Bearer ' + session.token };
+  const adminPosts = url + '/api/admin/posts';
+  const listingUrl = adminPosts + '/' + postId;
+
+  const withoutSession = await fetch(adminPosts);
+  assert.equal(withoutSession.status, 401);
+  const studentHeaders = { Authorization: 'Bearer ' + tokenFor(studentId) };
+  const studentList = await fetch(adminPosts, { headers: studentHeaders });
+  assert.equal(studentList.status, 403);
+  const studentDelete = await fetch(listingUrl, { method: 'DELETE', headers: studentHeaders });
+  assert.equal(studentDelete.status, 403);
+  assert.equal(deletePost.mock.callCount(), 0);
+
+  const invalidFilter = await fetch(adminPosts + '?type=invalid', { headers });
+  assert.equal(invalidFilter.status, 400);
+  const posts = await fetch(adminPosts + '?type=lost&search=' + encodeURIComponent('Notes (lab)'), { headers });
+  assert.equal(posts.status, 200);
+  assert.equal((await posts.json())[0].itemName, listing.itemName);
+  assert.deepEqual(query.mock.calls[0].arguments[0], {
+    type: 'lost', itemName: { $regex: 'Notes \\(lab\\)', $options: 'i' },
+  });
+
+  const removed = await fetch(listingUrl, { method: 'DELETE', headers });
+  assert.equal(removed.status, 200);
+  assert.equal(deletePost.mock.callCount(), 1);
 });
 
 test('account deletion requires the account owner and closes their socket', { timeout: 5000 }, async (t) => {

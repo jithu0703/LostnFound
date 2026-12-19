@@ -43,9 +43,16 @@ export const adminLogin = async (req, res) => {
 export const adminGetPosts = async (req, res) => {
   try {
     const { search, type } = req.query;
-    let filter = {};
+    if ((type !== undefined && !["lost", "found"].includes(type)) ||
+        (search !== undefined && (typeof search !== "string" || search.length > 100))) {
+      return res.status(400).json({ message: "Invalid post filter" });
+    }
+
+    const filter = {};
     if (type) filter.type = type;
-    if (search) filter.itemName = { $regex: search, $options: "i" };
+    if (search?.trim()) {
+      filter.itemName = { $regex: search.trim().replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), $options: "i" };
+    }
 
     const posts = await Post.find(filter)
       .populate("userId", "name email phone")

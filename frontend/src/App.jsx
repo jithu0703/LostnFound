@@ -4,6 +4,8 @@ import LandingPage from "./pages/LandingPage";
 import PostsPage from "./pages/PostsPage";
 import MessagesPage from "./pages/MessagesPage";
 import PostDetailsPage from "./pages/PostDetailsPage";
+import AdminLoginPage from "./pages/AdminLoginPage";
+import AdminPostsPage from "./pages/AdminPostsPage";
 
 import ProtectedRoute from "./components/ProtectedRoute";
 
@@ -36,6 +38,8 @@ function App() {
             </ProtectedRoute>
           } 
         />
+        <Route path="/admin/login" element={<AdminLoginPage />} />
+        <Route path="/admin/posts" element={<AdminPostsPage />} />
       </Routes>
     </Router>
   );
