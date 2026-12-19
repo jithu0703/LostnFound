@@ -3,13 +3,13 @@ import User from '../models/User.js';
 
 export const authenticateUser = async (token) => {
   const claims = jwt.verify(token, process.env.JWT_SECRET);
-  if (typeof claims.id !== 'string' || claims.role || !Number.isFinite(claims.exp)) {
+  if (typeof claims.id !== 'string' || claims.role || claims.emailVerified !== true || !Number.isFinite(claims.exp)) {
     throw new Error('Invalid student session');
   }
 
   const user = await User.findById(claims.id).select('-password');
-  if (!user) {
-    throw new Error('User not found');
+  if (!user?.emailVerifiedAt) {
+    throw new Error('Verified user not found');
   }
 
   return { user, expiresAt: claims.exp * 1000 };

@@ -4,17 +4,20 @@ import http from 'node:http';
 import { after, before, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import nodemailer from 'nodemailer';
+import bcrypt from 'bcryptjs';
 import { io } from 'socket.io-client';
 import app from '../src/app.js';
 import { attachChatSocket } from '../src/chatSocket.js';
 import Message from '../src/models/Message.js';
+import EmailChallenge from '../src/models/EmailChallenge.js';
 import Post from '../src/models/Post.js';
 import User from '../src/models/User.js';
 
 const studentId = new mongoose.Types.ObjectId();
 const ownerId = new mongoose.Types.ObjectId();
 const postId = new mongoose.Types.ObjectId();
-const fixtures = new Map([[String(studentId), { _id: studentId }], [String(ownerId), { _id: ownerId }]]);
+const fixtures = new Map([studentId, ownerId].map((id) => [String(id), { _id: id, emailVerifiedAt: new Date() }]));
 const messages = [];
 const testSecret = 'local-authorization-test-only';
 const originalSecret = process.env.JWT_SECRET;
@@ -23,7 +26,7 @@ let chat;
 let url;
 
 function tokenFor(id) {
-  return jwt.sign({ id: String(id) }, testSecret, { expiresIn: '5m' });
+  return jwt.sign({ id: String(id), emailVerified: true }, testSecret, { expiresIn: '5m' });
 }
 
 function connect(t, token) {
@@ -122,6 +125,81 @@ test('public profiles and listings omit contact details while signed-in students
   assert.equal(contact.status, 200);
   assert.equal(contact.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual(await contact.json(), { email: listing.userId.email });
+});
+
+test('campus signup and first login require an emailed code before creating a session', async (t) => {
+  const env = {
+    SMTP_HOST: 'smtp.example.test', SMTP_USER: 'mailer', SMTP_PASSWORD: 'test', SMTP_FROM: 'sender@example.test',
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+
+  const sentCodes = new Map();
+  const challenges = new Map();
+  const password = 'test-password';
+  const legacyUser = {
+    _id: new mongoose.Types.ObjectId(), email: 'legacy@psgtech.ac.in', name: 'Legacy Student',
+    password: await bcrypt.hash(password, 4), save: async () => {},
+  };
+  t.mock.method(User, 'findOne', async ({ email }) => email === legacyUser.email ? legacyUser : null);
+  const saveNewUser = t.mock.method(User.prototype, 'save', async function () { return this; });
+  t.mock.method(nodemailer, 'createTransport', () => ({ sendMail: async ({ to, text }) => {
+    sentCodes.set(to.address, text.match(/\b\d{6}\b/)[0]);
+  } }));
+  t.mock.method(EmailChallenge, 'updateOne', async ({ _id, resendAfter }, { $set }) => {
+    if (challenges.get(_id)?.resendAfter > resendAfter.$lte) throw Object.assign(new Error('Duplicate address'), { code: 11000 });
+    challenges.set(_id, $set);
+  });
+  t.mock.method(EmailChallenge, 'findOneAndUpdate', async ({ _id, challengeId, purpose, expiresAt }) => {
+    const entry = challenges.get(_id);
+    if (entry?.challengeId !== challengeId || entry.purpose !== purpose || entry.expiresAt <= expiresAt.$gt || !entry.attemptsLeft) return null;
+    entry.attemptsLeft -= 1;
+    return entry;
+  });
+  t.mock.method(EmailChallenge, 'deleteOne', async ({ _id, challengeId, digest }) => {
+    const entry = challenges.get(_id);
+    const matches = entry?.challengeId === challengeId && (digest === undefined || digest === entry.digest);
+    return { deletedCount: matches && challenges.delete(_id) ? 1 : 0 };
+  });
+
+  const authenticate = (path, body) => fetch(`${url}/api/auth/${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const signup = { name: 'New Student', phone: '1234567890', email: 'new@psgtech.ac.in', password };
+  const requested = await authenticate('signup', signup);
+  assert.equal(requested.status, 202);
+  const challenge = await requested.json();
+  assert.equal(challenge.token, undefined);
+  assert.equal(saveNewUser.mock.callCount(), 0);
+  assert.equal((await authenticate('signup', signup)).status, 429);
+
+  const code = sentCodes.get(signup.email);
+  const wrongCode = code === '000000' ? '000001' : '000000';
+  assert.equal((await authenticate('signup', { ...signup, challengeId: challenge.challengeId, code: wrongCode })).status, 400);
+  assert.equal(saveNewUser.mock.callCount(), 0);
+  const verified = await authenticate('signup', { ...signup, challengeId: challenge.challengeId, code });
+  assert.equal(verified.status, 201);
+  assert.equal(jwt.verify((await verified.json()).token, testSecret).emailVerified, true);
+  assert.ok(saveNewUser.mock.calls[0].this.emailVerifiedAt);
+  assert.equal((await authenticate('signup', { ...signup, challengeId: challenge.challengeId, code })).status, 400);
+
+  const credentials = { email: legacyUser.email, password };
+  const pendingLogin = await authenticate('login', credentials);
+  assert.equal(pendingLogin.status, 202);
+  const loginChallenge = await pendingLogin.json();
+  assert.equal(loginChallenge.token, undefined);
+  const login = await authenticate('login', {
+    ...credentials, challengeId: loginChallenge.challengeId, code: sentCodes.get(legacyUser.email),
+  });
+  assert.equal(login.status, 200);
+  assert.ok(legacyUser.emailVerifiedAt);
+  assert.equal((await authenticate('login', credentials)).status, 200);
 });
 
 test('chat requires a student session and delivers an authenticated listing message', { timeout: 5000 }, async (t) => {
