@@ -15,7 +15,7 @@ router.get('/me', protect, getMe);
 
 router.get('/', getUsers);
 router.get('/:id', getUserById);
-router.delete('/:id', deleteUser);
+router.delete('/:id', protect, deleteUser);
 
  
 export default router;

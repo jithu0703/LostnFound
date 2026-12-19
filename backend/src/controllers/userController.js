@@ -118,8 +118,12 @@ export const loginUser = async (req, res) => {
 };
 
 export const deleteUser = async (req, res) => {
+  if (!req.user._id.equals(req.params.id)) {
+    return res.status(403).json({ message: 'You can only delete your own account' });
+  }
+
   try {
-    const deletedUser = await User.findByIdAndDelete(req.params.id);
+    const deletedUser = await User.findByIdAndDelete(req.user._id);
 
     if (!deletedUser) {
       return res.status(404).json({ message: 'User not found' });

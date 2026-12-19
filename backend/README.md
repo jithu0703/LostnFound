@@ -70,6 +70,7 @@ backend/
 | `POST` | `/api/auth/register` | Create a new account | No |
 | `POST` | `/api/auth/login` | Log in and receive a session cookie | No |
 | `GET` | `/api/auth/me` | Get the current authenticated user | Yes |
+| `DELETE` | `/api/auth/:id` | Delete your own account | Yes |
 
 ### Items
 
