@@ -46,3 +46,6 @@ Thumbs.db
 
 # TypeScript (if added later)
 *.tsbuildinfo
+
+# Local project audit
+/docs/Project-Audit.md

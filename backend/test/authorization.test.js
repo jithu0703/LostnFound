@@ -76,6 +76,54 @@ test('account deletion requires the account owner and closes their socket', { ti
   await disconnected;
 });
 
+test('public profiles and listings omit contact details while signed-in students can request a listing email', async (t) => {
+  const profile = { _id: ownerId, name: 'Reporter' };
+  const post = { _id: postId, userId: profile };
+  const listing = { _id: postId, userId: { email: 'reporter@example.test' } };
+  const auth = { Authorization: `Bearer ${tokenFor(studentId)}` };
+
+  t.mock.method(User, 'find', () => ({ select: async (fields) => {
+    assert.equal(fields, 'name');
+    return [profile];
+  } }));
+  t.mock.method(User, 'findById', (id) => ({ select: async (fields) => {
+    if (fields === 'name') return profile;
+    assert.equal(fields, '-password');
+    return fixtures.get(String(id));
+  } }));
+  t.mock.method(Post, 'find', () => ({ populate: (path, fields) => {
+    assert.equal(path, 'userId');
+    assert.equal(fields, 'name');
+    return { sort: async () => [post] };
+  } }));
+  t.mock.method(Post, 'findById', () => ({
+    populate: async (path, fields) => {
+      assert.equal(path, 'userId');
+      assert.equal(fields, 'name');
+      return post;
+    },
+    select: () => ({ populate: async (path, fields) => {
+      assert.equal(path, 'userId');
+      assert.equal(fields, 'email');
+      return listing;
+    } }),
+  }));
+
+  const publicPaths = ['/api/auth', `/api/auth/${ownerId}`, '/api/posts', `/api/posts/${postId}`];
+  for (const path of publicPaths) {
+    const response = await fetch(`${url}${path}`);
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(await response.text(), /"(?:email|phone)"/);
+  }
+
+  const contactUrl = `${url}/api/posts/${postId}/contact`;
+  assert.equal((await fetch(contactUrl)).status, 401);
+  const contact = await fetch(contactUrl, { headers: auth });
+  assert.equal(contact.status, 200);
+  assert.equal(contact.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await contact.json(), { email: listing.userId.email });
+});
+
 test('chat requires a student session and delivers an authenticated listing message', { timeout: 5000 }, async (t) => {
   t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
   t.mock.method(User, 'exists', async ({ _id }) => fixtures.get(String(_id)));

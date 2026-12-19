@@ -4,7 +4,7 @@ import User from '../models/User.js';
 
 export const getUsers = async (req, res) => {
   try {
-    const users = await User.find().select('-password');
+    const users = await User.find().select('name');
     res.json(users);
   } catch (error) {
     console.error(error);
@@ -14,7 +14,7 @@ export const getUsers = async (req, res) => {
 
 export const getUserById = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select('-password');
+    const user = await User.findById(req.params.id).select('name');
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });

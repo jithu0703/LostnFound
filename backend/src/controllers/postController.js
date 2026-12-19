@@ -58,7 +58,7 @@ export const getPosts = async (req, res) => {
     }
 
     const posts = await Post.find(filter)
-      .populate('userId', 'name email phone')
+      .populate('userId', 'name')
       .sort({ createdAt: -1 }); // latest first
 
     res.json(posts);
@@ -70,7 +70,7 @@ export const getPosts = async (req, res) => {
 
 export const getPostById = async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id).populate('userId', 'name email phone');
+    const post = await Post.findById(req.params.id).populate('userId', 'name');
     if (!post) {
       return res.status(404).json({ message: 'Post not found' });
     }
@@ -78,6 +78,21 @@ export const getPostById = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Error fetching post' });
+  }
+};
+
+export const getPostContact = async (req, res) => {
+  try {
+    const post = await Post.findById(req.params.id).select('userId').populate('userId', 'email');
+    if (!post?.userId) {
+      return res.status(404).json({ message: 'Post contact not found' });
+    }
+
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ email: post.userId.email });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Error fetching post contact' });
   }
 };
 
