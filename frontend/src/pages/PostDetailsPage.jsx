@@ -9,6 +9,7 @@ export default function PostDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [post, setPost] = useState(null);
+  const [contact, setContact] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [user, setUser] = useState(null);
@@ -37,6 +38,20 @@ export default function PostDetailsPage() {
     fetchPost();
   }, [id]);
 
+  const contactPostId = post?.userId ? post._id : null;
+  useEffect(() => {
+    if (contactPostId !== id) return;
+
+    const controller = new AbortController();
+    api.get(`/posts/${id}/contact`, { signal: controller.signal })
+      .then(({ data }) => setContact({ postId: id, email: data.email }))
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error('Error fetching post contact:', error);
+      });
+
+    return () => controller.abort();
+  }, [id, contactPostId]);
+
   const handleLogout = () => {
     localStorage.removeItem("currentUser");
     localStorage.removeItem("token");
@@ -52,7 +67,7 @@ export default function PostDetailsPage() {
     try {
       await api.delete(`/posts/${id}`);
       navigate('/posts');
-    } catch (err) {
+    } catch {
       alert("Only the reporter can mark this as resolved.");
       setIsDeleting(false);
     }
@@ -84,7 +99,6 @@ export default function PostDetailsPage() {
   }
 
   const isOwner = user && post && (user._id === post.userId?._id || user.id === post.userId?._id);
-  const typeCol = post.type === 'lost' ? 'lost' : 'found';
 
   return (
     <div className={`landing-wrapper min-h-screen ${post.type === 'lost' ? 'bg-lost-bg' : 'bg-found-bg'} transition-colors duration-1000`}>
@@ -164,7 +178,7 @@ export default function PostDetailsPage() {
                      {post.userId?.name}
                    </p>
                    <p className={`font-crimson italic text-lg ${post.type === 'lost' ? 'text-lost-muted' : 'text-found-ink'}`}>
-                     {isOwner ? (post.userId?.phone || "No phone listed") : "🔒 Private (Use Message/Email)"}
+                     {isOwner ? (user.phone || "No phone listed") : "🔒 Phone number private"}
                    </p>
                 </div>
               </div>
@@ -183,7 +197,7 @@ export default function PostDetailsPage() {
                   >
                     {isDeleting ? "Processing..." : "Mark as Resolved"}
                   </button>
-                ) : (
+                ) : post.userId && (
                   <Link 
                     to={`/messages?post=${post._id}&to=${post.userId?._id}`}
                     className={`px-10 py-5 rounded-xl font-syne font-bold uppercase tracking-[0.2em] text-xs transition-all hover:-translate-y-1 flex items-center gap-3 ${
@@ -196,14 +210,14 @@ export default function PostDetailsPage() {
                   </Link>
                 )}
                 
-                <a 
-                  href={`mailto:${post.userId?.email}`}
+                {contact?.postId === id && contact.email && <a
+                  href={`mailto:${contact.email}`}
                   className={`px-10 py-5 rounded-xl font-syne font-bold uppercase tracking-[0.2em] text-xs transition-all hover:bg-white/10 border ${
                     post.type === 'lost' ? 'border-white/20 text-white' : 'border-black/20 text-found-text'
                   }`}
                 >
                   Email Trace Reporter
-                </a>
+                </a>}
               </div>
             </div>
 

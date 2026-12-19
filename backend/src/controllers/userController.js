@@ -1,10 +1,22 @@
 import bcrypt from "bcryptjs";
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { checkCampusVerification } from '../services/campusVerification.js';
+
+const campusAddress = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@psgtech\.ac\.in$/;
+
+function createSession(user, rememberMe) {
+  const token = jwt.sign(
+    { id: user._id, email: user.email, emailVerified: true },
+    process.env.JWT_SECRET,
+    { expiresIn: rememberMe === true ? '30d' : '1h' }
+  );
+  return { token, user: { id: user._id, email: user.email, name: user.name, phone: user.phone } };
+}
 
 export const getUsers = async (req, res) => {
   try {
-    const users = await User.find().select('-password');
+    const users = await User.find().select('name');
     res.json(users);
   } catch (error) {
     console.error(error);
@@ -14,7 +26,7 @@ export const getUsers = async (req, res) => {
 
 export const getUserById = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select('-password');
+    const user = await User.findById(req.params.id).select('name');
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -29,16 +41,17 @@ export const getUserById = async (req, res) => {
 
 export const addUser = async (req, res) => {
   try {
-    const { name, email, password, phone, rememberMe } = req.body;
+    const { name, email: address, password, phone, rememberMe } = req.body ?? {};
+    const email = typeof address === 'string' ? address.trim().toLowerCase() : '';
 
-    // Ignore confirmPassword (frontend handles it)
-
-    if (!email || !password) {
-      return res.status(400).json({ message: 'Email and password are required' });
+    if (typeof name !== 'string' || name.trim().length < 3 || typeof phone !== 'string' || !/^\d{10}$/.test(phone)) {
+      return res.status(400).json({ message: 'Enter your name and a 10-digit phone number' });
     }
-
-    if (!email.endsWith('@psgtech.ac.in')) {
-      return res.status(400).json({ message: 'Use college email only' });
+    if (!campusAddress.test(email) || email.length > 254) {
+      return res.status(400).json({ message: 'Enter a valid campus email address' });
+    }
+    if (typeof password !== 'string' || password.length < 6 || Buffer.byteLength(password) > 72) {
+      return res.status(400).json({ message: 'Use at least six characters and at most 72 bytes for the password' });
     }
 
     const existingUser = await User.findOne({ email });
@@ -46,6 +59,7 @@ export const addUser = async (req, res) => {
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists' });
     }
+    if (!await checkCampusVerification(req, res, email, 'signup')) return;
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -53,26 +67,21 @@ export const addUser = async (req, res) => {
       name,
       email,
       password: hashedPassword,
-      phone
+      phone,
+      emailVerifiedAt: new Date(),
     });
 
     await newUser.save();
 
-    // Generate token for automatic login after signup
-    const expiresIn = rememberMe ? '30d' : '1h';
-    const token = jwt.sign(
-      { id: newUser._id, email: newUser.email },
-      process.env.JWT_SECRET,
-      { expiresIn }
-    );
-
     res.status(201).json({ 
       message: 'Signup successful',
-      token,
-      user: { id: newUser._id, email: newUser.email, name: newUser.name, phone: newUser.phone }
+      ...createSession(newUser, rememberMe),
     });
 
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'Email or phone number is already registered' });
+    }
     console.error(error);
     res.status(500).json({ message: 'Error during signup' });
   }
@@ -80,10 +89,11 @@ export const addUser = async (req, res) => {
 
 export const loginUser = async (req, res) => {
   try {
-    const { email, password, rememberMe } = req.body;
+    const { email: address, password, rememberMe } = req.body ?? {};
+    const email = typeof address === 'string' ? address.trim().toLowerCase() : '';
 
-    if (!email || !password) {
-      return res.status(400).json({ message: 'Email and password are required' });
+    if (!campusAddress.test(email) || email.length > 254 || typeof password !== 'string' || !password) {
+      return res.status(400).json({ message: 'A valid campus email and password are required' });
     }
 
     const user = await User.findOne({ email });
@@ -97,18 +107,16 @@ export const loginUser = async (req, res) => {
       return res.status(401).json({ message: 'Incorrect password' });
     }
 
-    // Generate token
-    const expiresIn = rememberMe ? '30d' : '1h';
-    const token = jwt.sign(
-      { id: user._id, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn }
-    );
+    if (!user.emailVerifiedAt) {
+      if (!await checkCampusVerification(req, res, email, 'login')) return;
+
+      user.emailVerifiedAt = new Date();
+      await user.save();
+    }
 
     res.status(200).json({
       message: 'Login successful',
-      token,
-      user: { id: user._id, email: user.email, name: user.name, phone: user.phone }
+      ...createSession(user, rememberMe),
     });
 
   } catch (error) {

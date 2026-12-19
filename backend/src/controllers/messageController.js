@@ -1,5 +1,30 @@
 import Message from "../models/Message.js";
+import Post from "../models/Post.js";
+import User from "../models/User.js";
+import mongoose from "mongoose";
 import { createMessage, MessageInputError } from "../services/createMessage.js";
+
+// Keep stored messages for retention, but expose only threads with a current listing and peer.
+const visibleConversationStages = [
+  {
+    $lookup: {
+      from: 'users',
+      localField: '_id.otherUser',
+      foreignField: '_id',
+      as: 'userInfo',
+    },
+  },
+  { $unwind: '$userInfo' },
+  {
+    $lookup: {
+      from: 'posts',
+      localField: '_id.postId',
+      foreignField: '_id',
+      as: 'postInfo',
+    },
+  },
+  { $unwind: '$postInfo' },
+];
 
 // Send a new message (HTTP fallback or direct)
 export const sendMessage = async (req, res) => {
@@ -59,28 +84,7 @@ export const getConversations = async (req, res) => {
           }
         }
       },
-      {
-        $lookup: {
-          from: "users",
-          localField: "_id.otherUser",
-          foreignField: "_id",
-          as: "userInfo"
-        }
-      },
-      {
-        $unwind: "$userInfo"
-      },
-      {
-        $lookup: {
-          from: "posts",
-          localField: "_id.postId",
-          foreignField: "_id",
-          as: "postInfo"
-        }
-      },
-      {
-        $unwind: "$postInfo"
-      },
+      ...visibleConversationStages,
       {
         $project: {
           _id: 0,
@@ -112,11 +116,13 @@ export const getConversations = async (req, res) => {
 export const getUnreadCount = async (req, res) => {
   try {
     const myId = req.user._id;
-    const count = await Message.countDocuments({
-      receiverId: myId,
-      isRead: false
-    });
-    res.json({ count });
+    const [result] = await Message.aggregate([
+      { $match: { receiverId: myId, isRead: false } },
+      { $group: { _id: { postId: '$postId', otherUser: '$senderId' }, unread: { $sum: 1 } } },
+      ...visibleConversationStages,
+      { $group: { _id: null, count: { $sum: '$unread' } } },
+    ]);
+    res.json({ count: result?.count ?? 0 });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Error fetching unread count" });
@@ -128,6 +134,14 @@ export const getMessages = async (req, res) => {
   try {
     const myId = req.user._id;
     const { postId, userId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(postId) || !mongoose.isObjectIdOrHexString(userId)) {
+      return res.status(400).json({ message: 'Invalid conversation' });
+    }
+
+    const [post, peer] = await Promise.all([Post.exists({ _id: postId }), User.exists({ _id: userId })]);
+    if (!post || !peer) {
+      return res.status(404).json({ message: 'Conversation no longer available' });
+    }
 
     // Fetch messages
     const messages = await Message.find({

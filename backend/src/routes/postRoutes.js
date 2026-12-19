@@ -3,6 +3,7 @@ import {
   createPost,
   getPosts,
   getPostById,
+  getPostContact,
   deletePost
 } from '../controllers/postController.js';
 import { protect } from '../middleware/authMiddleware.js';
@@ -13,6 +14,7 @@ const router = express.Router();
 
 router.get('/', getPosts);
 router.get('/:id', getPostById);
+router.get('/:id/contact', protect, getPostContact);
 router.delete('/:id', protect, deletePost);
 router.post(
   '/',

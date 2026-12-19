@@ -4,6 +4,7 @@ Welcome to the documentation for the Campus Lost & Found project! This repositor
 
 ## Documentation Index
 
+- [Project audit](./Project-Audit.md) - Prioritized findings and fix status.
 - [Architecture & Tech Stack](./Architecture.md) - High-level overview of the technologies used.
 - [Backend Documentation](./Backend.md) - Details on API endpoints, database models, file uploads, and websockets.
 - [Frontend Documentation](./Frontend.md) - Information about the React application structure, routing, and key components.
@@ -11,7 +12,7 @@ Welcome to the documentation for the Campus Lost & Found project! This repositor
 
 ## Getting Started
 
-To run the project locally, you need two terminals.
+Use Node.js 24 LTS and two terminals to run the project locally.
 
 **Terminal 1 (Backend)**
 ```bash

@@ -9,58 +9,55 @@ export default function LoginModal({ onClose, onLoginSuccess }) {
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
+  const [challengeId, setChallengeId] = useState(null);
+  const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const isValidEmail = (email) => email.endsWith("@psgtech.ac.in");
-
-  const handleSignup = async () => {
-    setError("");
-
-    if (!name.trim() || name.length < 3) {
+  const submitCredentials = async (resend = false) => {
+    setError('');
+    const address = email.trim().toLowerCase();
+    if (!address.endsWith('@psgtech.ac.in')) {
+      return setError('Only @psgtech.ac.in emails allowed.');
+    }
+    if (isSignup && name.trim().length < 3) {
       return setError("Name must be at least 3 characters.");
     }
-    if (!/^\d{10}$/.test(phone)) {
+    if (isSignup && !/^\d{10}$/.test(phone)) {
       return setError("Please enter a valid 10-digit phone number.");
     }
-    if (!isValidEmail(email)) {
-      return setError("Only @psgtech.ac.in emails allowed.");
-    }
-    if (!password || password.length < 6) {
+    if (isSignup && password.length < 6) {
       return setError("Password must be at least 6 characters.");
-    }
-
-    try {
-      const response = await api.post("/auth/signup", { name, email, password, phone, rememberMe });
-      const { token, user } = response.data;
-
-      localStorage.setItem("token", token);
-      localStorage.setItem("currentUser", JSON.stringify(user));
-      
-      if (onLoginSuccess) onLoginSuccess(user);
-    } catch (err) {
-      setError(err.response?.data?.message || "Error during signup");
-    }
-  };
-
-  const handleLogin = async () => {
-    setError("");
-
-    if (!isValidEmail(email)) {
-      return setError("Only @psgtech.ac.in emails allowed.");
     }
     if (!password) {
       return setError("Please enter your password.");
     }
+    const verification = challengeId && !resend;
+    if (verification && !/^\d{6}$/.test(code)) {
+      return setError('Enter the six-digit verification code.');
+    }
 
+    setSubmitting(true);
     try {
-      const response = await api.post("/auth/login", { email, password, rememberMe });
-      const { token, user } = response.data;
+      const response = await api.post(isSignup ? '/auth/signup' : '/auth/login', {
+        email: address, password, rememberMe,
+        ...(isSignup ? { name, phone } : {}),
+        ...(verification ? { challengeId, code } : {}),
+      });
 
+      if (response.status === 202) {
+        setChallengeId(response.data.challengeId);
+        setCode('');
+        return;
+      }
+
+      const { token, user } = response.data;
       localStorage.setItem("token", token);
       localStorage.setItem("currentUser", JSON.stringify(user));
-      
       if (onLoginSuccess) onLoginSuccess(user);
     } catch (err) {
-      setError(err.response?.data?.message || "Error during login");
+      setError(err.response?.data?.message || 'Could not complete sign-in. Try again.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -81,9 +78,26 @@ export default function LoginModal({ onClose, onLoginSuccess }) {
         </button>
 
         <h2 className="font-syne font-bold text-2xl text-white mb-6 tracking-wide">
-          {isSignup ? "Join the Network" : "Enter the Portal"}
+          {challengeId ? 'Verify your campus email' : isSignup ? "Join the Network" : "Enter the Portal"}
         </h2>
 
+        <form onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}>
+        {challengeId ? (
+          <div className="mb-4 text-white">
+            <p className="mb-4 text-sm">Enter the six-digit code sent to {email.trim()}.</p>
+            <label htmlFor="campus-code" className="block mb-2 text-sm">Verification code</label>
+            <input
+              id="campus-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+              className="w-full bg-lost-mid border border-white/10 p-3 rounded-lg text-center tracking-widest"
+            />
+          </div>
+        ) : <>
         {isSignup && (
           <>
             <input
@@ -131,21 +145,35 @@ export default function LoginModal({ onClose, onLoginSuccess }) {
             Keep me logged in
           </label>
         </div>
+        </>}
 
         {error && (
-          <div className="bg-red-950/40 border border-red-500/30 text-red-300 font-syne font-bold text-sm py-2 px-3 rounded-md mb-4 shadow-[0_0_10px_rgba(239,68,68,0.2)]">
+          <div role="alert" className="bg-red-950/40 border border-red-500/30 text-red-300 font-syne font-bold text-sm py-2 px-3 rounded-md mb-4 shadow-[0_0_10px_rgba(239,68,68,0.2)]">
             {error}
           </div>
         )}
 
         <button
-          onClick={isSignup ? handleSignup : handleLogin}
+          type="submit"
+          disabled={submitting}
           className="w-full py-3 bg-found-gold text-white font-syne font-bold rounded-lg shadow-[0_4px_14px_rgba(200,147,58,0.4)] hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(200,147,58,0.6)] transition-all uppercase tracking-wider text-sm cursor-pointer"
         >
-          {isSignup ? "Sign Up" : "Login"}
+          {submitting ? 'Please wait…' : challengeId ? 'Verify code' : isSignup ? "Sign Up" : "Login"}
         </button>
+        </form>
 
-        <p
+        {challengeId ? (
+          <div className="mt-5 flex justify-center gap-5 text-sm text-white">
+            <button type="button" className="underline" onClick={() => submitCredentials(true)} disabled={submitting}>Resend code</button>
+            <button type="button" className="underline" disabled={submitting} onClick={() => {
+              setChallengeId(null);
+              setCode('');
+              setError('');
+            }}>Back</button>
+          </div>
+        ) : <button
+          type="button"
+          disabled={submitting}
           className="mt-6 text-white font-sans font-semibold tracking-wide text-sm cursor-pointer hover:text-found-candle transition-colors underline underline-offset-4 opacity-90 hover:opacity-100"
           onClick={() => {
             setIsSignup(!isSignup);
@@ -155,7 +183,7 @@ export default function LoginModal({ onClose, onLoginSuccess }) {
           {isSignup
             ? "Already have an account? Login"
             : "Lost in the dark? Sign up"}
-        </p>
+        </button>}
       </div>
     </div>
   );
