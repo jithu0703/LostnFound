@@ -363,6 +363,33 @@ test('listing deletion queues image cleanup and the worker preserves live assets
   assert.equal(writes.at(-1), retry);
 });
 
+test('history and live read receipts apply only to the selected incoming message IDs', async (t) => {
+  const headers = { Authorization: 'Bearer ' + tokenFor(studentId), 'Content-Type': 'application/json' };
+  t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
+  t.mock.method(User, 'exists', async () => true);
+  t.mock.method(Post, 'exists', async () => true);
+  const readId = new mongoose.Types.ObjectId();
+  const sentId = new mongoose.Types.ObjectId();
+  const incoming = { _id: readId, receiverId: studentId, isRead: false };
+  t.mock.method(Message, 'find', () => ({ sort: async () => [incoming, { _id: sentId, receiverId: ownerId, isRead: false }] }));
+  const update = t.mock.method(Message, 'updateMany', async () => {});
+
+  const historyUrl = url + '/api/messages/' + postId + '/' + ownerId;
+  const history = await fetch(historyUrl, { headers });
+  assert.equal(history.status, 200);
+  assert.equal((await history.json())[0].isRead, true);
+  const [readFilter] = update.mock.calls[0].arguments;
+  assert.deepEqual(readFilter._id.$in, [readId]);
+  assert.equal(readFilter.receiverId, studentId);
+  assert.equal(readFilter.senderId, String(ownerId));
+  assert.equal(readFilter.postId, String(postId));
+
+  const liveId = String(new mongoose.Types.ObjectId());
+  const live = await fetch(historyUrl + '/read', { method: 'PATCH', headers, body: JSON.stringify({ messageIds: [liveId] }) });
+  assert.equal(live.status, 204);
+  assert.deepEqual(update.mock.calls[1].arguments[0]._id.$in, [liveId]);
+});
+
 test('public search uses literal text, invalid IDs get JSON errors, and a disconnected DB is not ready', async (t) => {
   const lookup = t.mock.method(Post, 'find', () => ({ populate: () => ({ sort: async () => [] }) }));
   assert.equal((await fetch(url + '/api/posts?search=' + encodeURIComponent('Kit [A]'))).status, 200);

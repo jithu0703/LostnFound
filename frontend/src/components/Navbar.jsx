@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import api from '../utils/api';
+import { MESSAGES_READ } from '../utils/messageEvents';
 
 export default function Navbar({ onLoginClick, isAuthenticated, user, onLogout, mode }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -12,20 +13,25 @@ export default function Navbar({ onLoginClick, isAuthenticated, user, onLogout, 
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    const controller = new AbortController();
+    let controller;
     const fetchUnreadCount = async () => {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
       try {
-        const res = await api.get("/messages/unreadCount", { signal: controller.signal });
-        if (!controller.signal.aborted) setUnreadCount(res.data.count);
+        const res = await api.get("/messages/unreadCount", { signal: request.signal });
+        if (!request.signal.aborted) setUnreadCount(res.data.count);
       } catch (err) {
-        if (!controller.signal.aborted) console.error("Error fetching unread count", err);
+        if (!request.signal.aborted) console.error("Error fetching unread count", err);
       }
     };
 
     fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 10000); // Poll every 10s
+    window.addEventListener(MESSAGES_READ, fetchUnreadCount);
+    const interval = setInterval(fetchUnreadCount, 10000);
     return () => {
-      controller.abort();
+      controller?.abort();
+      window.removeEventListener(MESSAGES_READ, fetchUnreadCount);
       clearInterval(interval);
     };
   }, [isAuthenticated]);
