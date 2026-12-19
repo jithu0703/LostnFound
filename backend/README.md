@@ -41,6 +41,8 @@ npm start      # production
 
 The server requires a configured `JWT_SECRET` and waits for MongoDB before listening. Use `GET /health/ready` for deployment checks. It returns 503 if MongoDB disconnects.
 
+New Cloudinary uploads retain their public ID. The server retries deferred cleanup when a post with a managed image is deleted or a create request fails. Legacy posts with only a URL and externally hosted images have no authoritative public ID, so the cleanup worker leaves those images alone. [Cloudinary asset deletion](https://cloudinary.com/documentation/image_upload_api_reference#destroy_by_public_id)
+
 ### Verify campus email addresses
 
 Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` for an SMTP service that permits the configured From address. Use port 587 with STARTTLS or port 465 with implicit TLS. Add the same values as private environment settings on the backend deployment. [Nodemailer SMTP configuration](https://nodemailer.com/smtp)

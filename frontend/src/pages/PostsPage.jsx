@@ -7,61 +7,48 @@ import api from "../utils/api";
 
 export default function PostsPage() {
   const navigate = useNavigate();
-  const [posts, setPosts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('currentUser') || 'null'));
+  const isAuthenticated = !!user;
 
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filter, setFilter] = useState('all');
 
-  useEffect(() => {
-    const storedUser = localStorage.getItem("currentUser");
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-      setIsAuthenticated(true);
-    }
-  }, []);
-
   // Debouncing Search Term
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedSearch(searchTerm);
+      setDebouncedSearch(searchTerm.trim());
     }, 500);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const fetchPosts = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (filter !== 'all') params.append('type', filter);
-      if (debouncedSearch) params.append('search', debouncedSearch);
-
-      const response = await api.get(`/posts?${params.toString()}`);
-      setPosts(response.data);
-    } catch (error) {
-      console.error("Error fetching posts:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const queryKey = JSON.stringify([debouncedSearch, filter, revision]);
+  const loading = result?.key !== queryKey || searchTerm.trim() !== debouncedSearch;
+  const loadError = loading ? '' : result.error;
+  const posts = loading ? [] : result.posts;
 
   useEffect(() => {
-    fetchPosts();
-  }, [debouncedSearch, filter]);
+    const controller = new AbortController();
+    api.get('/posts', {
+      params: { type: filter === 'all' ? undefined : filter, search: debouncedSearch || undefined },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setResult({ key: queryKey, posts: data });
+    }).catch((error) => {
+      const message = error.response?.data?.message || 'Could not load posts.';
+      if (!controller.signal.aborted) setResult({ key: queryKey, posts: [], error: message });
+    });
+    return () => controller.abort();
+  }, [debouncedSearch, filter, queryKey]);
 
   const handleLogout = () => {
     localStorage.removeItem("currentUser");
     localStorage.removeItem("token");
     setUser(null);
-    setIsAuthenticated(false);
     window.location.href = "/";
   };
-
-  // Note: Backend handles filtering now.
-  const filteredPosts = posts;
 
   return (
     <div className="landing-wrapper min-h-screen bg-lost-bg text-white">
@@ -93,6 +80,8 @@ export default function PostsPage() {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                maxLength={100}
+                aria-label="Search posts"
                 placeholder="Scan for item names..."
                 className="w-full bg-lost-mid/40 border border-white/10 text-white pl-12 sm:pl-16 pr-12 sm:pr-16 py-4 sm:py-5.5 rounded-2xl outline-none focus:border-found-gold/50 focus:bg-lost-mid/60 transition-all font-syne text-xs sm:text-sm md:text-base uppercase tracking-[0.1em] sm:tracking-widest backdrop-blur-xl shadow-2xl placeholder:text-lost-muted/40"
                 style={{height:55}}
@@ -123,12 +112,17 @@ export default function PostsPage() {
             </div>
           </div>
 
-          {loading ? (
+          {loadError ? (
+            <div role="alert" className="my-12 text-center">
+              <p className="mb-3 text-red-300">{loadError}</p>
+              <button className="underline" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+            </div>
+          ) : loading ? (
             <div className="text-center py-32">
               <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-found-gold"></div>
               <p className="mt-4 font-crimson italic text-lost-muted text-lg">Sifting through the void...</p>
             </div>
-          ) : filteredPosts.length === 0 ? (
+          ) : posts.length === 0 ? (
             <div className="text-center py-32 bg-lost-mid/30 rounded-3xl border border-white/5 backdrop-blur-sm">
               <p className="font-crimson italic text-2xl text-lost-muted">
                 {filter === 'all' ? "The ledger is currently empty. Balance has been restored." : `No ${filter} items have been recorded in this sector yet.`}
@@ -136,7 +130,7 @@ export default function PostsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
-              {filteredPosts.map((post) => (
+              {posts.map((post) => (
                 <div
                   key={post._id}
                   className={`group relative rounded-3xl overflow-hidden transition-all duration-500 hover:-translate-y-2 shadow-2xl ${post.type === 'lost'

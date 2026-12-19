@@ -2,6 +2,8 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import Admin from "../models/Admin.js";
 import Post from "../models/Post.js";
+import { postFilter } from "../services/postInputs.js";
+import { removePost } from "../services/postImages.js";
 
 // ── Admin Login ──────────────────────────────────────────────────────────────
 export const adminLogin = async (req, res) => {
@@ -42,17 +44,8 @@ export const adminLogin = async (req, res) => {
 // ── Get All Posts (admin view) ───────────────────────────────────────────────
 export const adminGetPosts = async (req, res) => {
   try {
-    const { search, type } = req.query;
-    if ((type !== undefined && !["lost", "found"].includes(type)) ||
-        (search !== undefined && (typeof search !== "string" || search.length > 100))) {
-      return res.status(400).json({ message: "Invalid post filter" });
-    }
-
-    const filter = {};
-    if (type) filter.type = type;
-    if (search?.trim()) {
-      filter.itemName = { $regex: search.trim().replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), $options: "i" };
-    }
+    const filter = postFilter(req.query);
+    if (!filter) return res.status(400).json({ message: "Invalid post filter" });
 
     const posts = await Post.find(filter)
       .populate("userId", "name email phone")
@@ -68,12 +61,12 @@ export const adminGetPosts = async (req, res) => {
 // ── Admin Delete Any Post ────────────────────────────────────────────────────
 export const adminDeletePost = async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
+    const post = await Post.findById(req.params.id).select('+imagePublicId');
     if (!post) {
       return res.status(404).json({ message: "Post not found" });
     }
 
-    await post.deleteOne();
+    await removePost(post);
     res.json({ message: "Post deleted by admin" });
   } catch (error) {
     console.error(error);

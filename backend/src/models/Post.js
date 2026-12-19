@@ -27,6 +27,8 @@ const postSchema = new mongoose.Schema({
     type: String
   },
 
+  imagePublicId: { type: String, select: false },
+
   location: {
     block: String,
     floor: String,

@@ -1,61 +1,33 @@
 import Post from '../models/Post.js';
 
+import { postFilter, postInput } from '../services/postInputs.js';
+import { PostImageUploadError, removePost, uploadPostImage } from '../services/postImages.js';
+
 export const createPost = async (req, res) => {
+  const { error, data } = postInput(req.body);
+  if (error) return res.status(400).json({ message: error });
+
   try {
-    const { type, itemName, description, date } = req.body;
+    const post = new Post({ ...data, userId: req.user._id });
+    await post.validate();
+    if (req.file) post.set(await uploadPostImage(req.file));
+    await post.save();
 
-    let parsedLocation = undefined;
-    if (req.body.location) {
-      try {
-        parsedLocation = JSON.parse(req.body.location);
-      } catch (e) {
-        parsedLocation = { block: req.body.location, floor: "", room: "" };
-      }
-    }
-
-    if (!type || !itemName || !description || !date) {
-      return res.status(400).json({
-        message: 'Type, itemName, description, and date are required'
-      });
-    }
-
-    //  Cloudinary URL should come from middleware/controller
-    const imageUrl = req.fileUrl || req.body.imageUrl;
-
-    const newPost = new Post({
-      userId: req.user._id,
-      type,
-      itemName,
-      description,
-      imageUrl,
-      location: parsedLocation,
-      date
-    });
-
-    await newPost.save();
-
-    res.status(201).json(newPost);
+    const result = post.toObject();
+    delete result.imagePublicId;
+    res.status(201).json(result);
   } catch (error) {
-    console.error(error);
+    if (error instanceof PostImageUploadError) return res.status(502).json({ message: error.message });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: 'Invalid post fields.' });
+    console.error('Could not save a post.');
     res.status(500).json({ message: 'Error creating post' });
   }
 };
 
 export const getPosts = async (req, res) => {
   try {
-    const { search, type } = req.query;
-
-    let filter = {};
-
-    // Filter by type (lost / found)
-    if (type) {
-      filter.type = type;
-    }
-
-    // Search by itemName (case-insensitive)
-    if (search) {
-      filter.itemName = { $regex: search, $options: "i" };
-    }
+    const filter = postFilter(req.query);
+    if (!filter) return res.status(400).json({ message: 'Invalid post filter' });
 
     const posts = await Post.find(filter)
       .populate('userId', 'name')
@@ -98,7 +70,7 @@ export const getPostContact = async (req, res) => {
 
 export const deletePost = async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
+    const post = await Post.findById(req.params.id).select('+imagePublicId');
     if (!post) {
       return res.status(404).json({ message: 'Post not found' });
     }
@@ -107,7 +79,7 @@ export const deletePost = async (req, res) => {
       return res.status(403).json({ message: 'User not authorized to delete this post' });
     }
 
-    await post.deleteOne();
+    await removePost(post);
     res.json({ message: 'Post deleted' });
   } catch (error) {
     console.error(error);

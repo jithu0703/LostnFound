@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import api from '../utils/api';
+import { POST_IMAGE_ACCEPT, postFormData, todayForPost } from '../utils/postForm';
 import { useNavigate } from 'react-router-dom';
 
 export default function PostFoundForm({ onCancel }) {
@@ -9,7 +10,7 @@ export default function PostFoundForm({ onCancel }) {
     image: null,
     description: '',
     location: { block: '', floor: '', room: '' },
-    date: new Date().toISOString().split('T')[0],
+    date: todayForPost(),
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -18,34 +19,13 @@ export default function PostFoundForm({ onCancel }) {
     e.preventDefault();
     setError("");
 
-    if (!formData.date) {
-      return setError("Please select the date the item was found.");
-    }
-
-    if (new Date(formData.date) > new Date()) {
-      return setError("The date cannot be in the future.");
-    }
+    if (loading) return;
+    const { data, error } = postFormData('found', formData);
+    if (error) return setError(error);
 
     setLoading(true);
-
     try {
-      const token = localStorage.getItem("token");
-      const data = new FormData();
-      data.append('type', 'found');
-      data.append('itemName', formData.itemName);
-      data.append('description', formData.description);
-      data.append('date', formData.date);
-      data.append('location', JSON.stringify(formData.location));
-      if (formData.image) {
-        data.append('image', formData.image);
-      }
-
-      await api.post('/posts', data, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-
+      await api.post('/posts', data);
       navigate('/posts');
     } catch (err) {
       setError(err.response?.data?.message || "Error posting found item. Please try again.");
@@ -85,7 +65,7 @@ export default function PostFoundForm({ onCancel }) {
           <div className="w-full border-2 border-dashed border-found-gold/40 rounded-lg p-6 bg-white/30 text-center hover:border-found-gold transition-colors cursor-pointer relative overflow-hidden group">
             <input 
               type="file" 
-              accept="image/*"
+              accept={POST_IMAGE_ACCEPT}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
               onChange={(e) => setFormData({...formData, image: e.target.files[0]})}
             />
@@ -116,7 +96,7 @@ export default function PostFoundForm({ onCancel }) {
           <input 
             type="date" 
             required
-            max={new Date().toISOString().split('T')[0]}
+            max={todayForPost()}
             value={formData.date}
             onChange={(e) => setFormData({...formData, date: e.target.value})}
             className="w-full bg-white/50 border border-found-gold/30 text-found-ink p-4 rounded-lg outline-none focus:border-found-gold focus:bg-white transition-colors font-sans appearance-none placeholder-found-ink/40"
