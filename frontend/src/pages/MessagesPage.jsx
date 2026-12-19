@@ -120,6 +120,13 @@ export default function MessagesPage() {
     }).catch((error) => {
       if (controller.signal.aborted) return;
 
+      if (error.response?.status === 404) {
+        setMessageCache((cache) => {
+          const next = new Map(cache);
+          next.delete(activeKey);
+          return next;
+        });
+      }
       setFailedHistoryKey(activeKey);
       console.error('Error fetching messages', error);
     });

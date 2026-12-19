@@ -127,6 +127,27 @@ test('public profiles and listings omit contact details while signed-in students
   assert.deepEqual(await contact.json(), { email: listing.userId.email });
 });
 
+test('unread counts use the inbox visibility rules and removed listings have no accessible history', async (t) => {
+  const auth = { Authorization: `Bearer ${tokenFor(studentId)}` };
+  t.mock.method(User, 'findById', (id) => ({ select: async () => fixtures.get(String(id)) }));
+  t.mock.method(User, 'exists', async () => fixtures.get(String(ownerId)));
+  t.mock.method(Post, 'exists', async () => null);
+  const aggregate = t.mock.method(Message, 'aggregate', async () => []);
+
+  const inbox = await fetch(`${url}/api/messages/conversations`, { headers: auth });
+  const unread = await fetch(`${url}/api/messages/unreadCount`, { headers: auth });
+  assert.deepEqual(await inbox.json(), []);
+  assert.deepEqual(await unread.json(), { count: 0 });
+
+  const visibilityStages = (pipeline) => pipeline.filter((stage) => stage.$lookup || stage.$unwind);
+  const [inboxQuery, unreadQuery] = aggregate.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(visibilityStages(unreadQuery), visibilityStages(inboxQuery));
+  assert.equal(visibilityStages(unreadQuery).length, 4);
+
+  const history = await fetch(`${url}/api/messages/${postId}/${ownerId}`, { headers: auth });
+  assert.equal(history.status, 404);
+});
+
 test('campus signup and first login require an emailed code before creating a session', async (t) => {
   const env = {
     SMTP_HOST: 'smtp.example.test', SMTP_USER: 'mailer', SMTP_PASSWORD: 'test', SMTP_FROM: 'sender@example.test',
