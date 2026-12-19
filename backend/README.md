@@ -39,7 +39,7 @@ npm run dev    # development (nodemon)
 npm start      # production
 ```
 
-The server requires a configured `JWT_SECRET`.
+The server requires a configured `JWT_SECRET` and waits for MongoDB before listening. Use `GET /health/ready` for deployment checks. It returns 503 if MongoDB disconnects.
 
 ### Verify campus email addresses
 

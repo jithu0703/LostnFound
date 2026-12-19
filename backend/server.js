@@ -8,7 +8,7 @@ if (!process.env.JWT_SECRET?.trim()) {
   throw new Error('JWT_SECRET must be configured before starting the server.');
 }
 
-connectDB();
+await connectDB();
 
 const server = http.createServer(app);
 attachChatSocket(server, app, process.env.CLIENT_URL || 'http://localhost:5173');

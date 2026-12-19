@@ -28,4 +28,4 @@ npm install
 npm run dev
 ```
 
-Ensure you have your `.env` files set up in both directories according to their respective `.env.example` files.
+Copy `backend/.env.example` to `backend/.env` and configure MongoDB, JWT, SMTP and Cloudinary. Copy `frontend/.env.example` to `frontend/.env.local` if you need to override the local API address. The frontend calls the API directly, so align its `VITE_API_BASE_URL` with the backend `PORT` and the backend `CLIENT_URL` with the frontend origin.
