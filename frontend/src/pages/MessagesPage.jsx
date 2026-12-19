@@ -91,30 +91,20 @@ export default function MessagesPage() {
     const queryPostId = params.get('post');
     const queryUserId = params.get('to');
 
-    if (queryPostId && queryUserId && conversations.length >= 0) {
-      // Check if conversation already exists in list
-      const existing = conversations.find(c => c.postId === queryPostId && c.otherUser._id === queryUserId);
-      
-      if (existing) {
-        setActiveChat({ postId: queryPostId, otherUser: existing.otherUser, postTitle: existing.postTitle });
-      } else if (!loading) {
-        // If not found in archive, create a temporary context for new chat
-        // We'll need to fetch post title for the UI
-        const fetchPostTitle = async () => {
-           try {
-             const res = await api.get(`/posts/${queryPostId}`);
-             setActiveChat({ 
-               postId: queryPostId, 
-               otherUser: { _id: queryUserId, name: "New Contact" }, 
-               postTitle: res.data.itemName,
-               isNew: true 
-             });
-           } catch(e) { console.error(e) }
-        }
-        fetchPostTitle();
-      }
-    }
-  }, [location.search, conversations, loading]);
+    if (!queryPostId || !queryUserId) return;
+
+    const controller = new AbortController();
+    api.get(`/posts/${queryPostId}`, { signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted || data.userId?._id !== queryUserId) return;
+
+      setActiveChat({ postId: data._id, otherUser: data.userId, postTitle: data.itemName });
+      setIsMobileChatOpen(true);
+    }).catch((error) => {
+      if (!controller.signal.aborted) console.error('Error opening conversation from the listing', error);
+    });
+
+    return () => controller.abort();
+  }, [location.search]);
 
   // Fetch messages when active chat changes
   useEffect(() => {
